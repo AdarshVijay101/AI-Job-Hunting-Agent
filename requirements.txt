@@ -1,0 +1,5 @@
+supabase
+httpx
+beautifulsoup4
+pyyaml
+python-dotenv
