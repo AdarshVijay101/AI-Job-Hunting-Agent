@@ -1,0 +1,36 @@
+sponsorship_deny:
+  - "sponsorship not available"
+  - "cannot sponsor"
+  - "not able to sponsor"
+  - "no visa sponsorship"
+  - "does not support immigration"
+  - "no H1B"
+  - "sponsorship is not available"
+  - "does not provide sponsorship"
+  - "must be a U.S. citizen or national"
+  - "must be a U.S. citizen"
+  - "U.S. citizenship is required"
+  - "lawfully admitted into the U.S. as a refugee or granted asylum"
+
+itar_restricted:
+  - "must comply with ITAR"
+  - "subject to ITAR"
+  - "ITAR requirements apply"
+  - "export control regulations"
+  - "U.S. Person required"
+  - "U.S. citizenship required for ITAR"
+
+active_clearance_required:
+  - "active TS/SCI required"
+  - "must currently hold"
+  - "existing clearance required"
+  - "active clearance required to start"
+  - "active secret clearance required"
+  - "requires active clearance"
+
+clearance_conditional:
+  - "ability to obtain"
+  - "clearable"
+  - "clearance required post-offer"
+  - "TS/SCI preferred"
+  - "ability to obtain and maintain"

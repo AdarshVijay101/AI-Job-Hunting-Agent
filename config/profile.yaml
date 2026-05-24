@@ -1,0 +1,6 @@
+eligibility:
+  work_authorized: true
+  sponsorship_needed: true      # triggers FR-10
+  itar_eligible: false           # skips FR-11
+  clearance_current: false      # triggers FR-12 check
+  clearance_eligible: false      # conditional phrases → ambiguous, not discard
