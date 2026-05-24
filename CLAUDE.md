@@ -16,11 +16,23 @@ Run any script from the repo root with the venv active. The `.env` file is loade
 
 ## Project Status
 
-In progress. The authoritative spec is `Job_Harvest_Agent_SRS_v1.3.md`. SQL migrations are in `sql_migrations/`. Scripts, agent code, and config files are being built phase by phase per `PLAN.md`.
+**Team 1 (script pipeline) is complete.** The full fetch → dedup → preprocess → pre-filter pipeline is built and tested. `v_openclaw_pending_jobs` is live and populated.
+
+Team 2 (OpenClaw agent) picks up from here — see `README.md` for the handoff contract.
 
 ## What This Is
 
 Job Harvest Agent (JHA) — an automated pipeline that fetches job postings via Apify, applies deterministic script-based pre-filtering, then runs an OpenClaw LLM agent to score and rank remaining postings against a user's profile. Output is a ranked "approved list" delivered via notification.
+
+## Running the Pipeline
+
+```bash
+# Normal run (fetch → dedup → insert → prefilter new jobs only)
+python scripts/run_pipeline.py
+
+# Reprocess all existing jobs through pre-filter (e.g. after updating phrase_lists.yaml)
+python scripts/run_pipeline.py --reprocess
+```
 
 ## Architecture
 
@@ -39,9 +51,45 @@ The system uses a **two-team model** with Supabase (PostgreSQL) as the sole comm
 **Script layer (Team 1) owns:** `jobs`, `resume_versions`, `v_openclaw_pending_jobs` view  
 **OpenClaw layer (Team 2) owns:** `job_evaluations`, `openclaw_agent_runs`, `v_openclaw_ranked_jobs` view
 
+## Repository Structure
+
+```
+job-hunt-agent/
+├── src/
+│   ├── db.py                        # shared Supabase client
+│   ├── fetch/
+│   │   └── apify_client.py          # Apify REST fetch + field normalization
+│   └── pipeline/
+│       ├── deduplicator.py          # listing_link dedup + seen_count upsert
+│       ├── html_stripper.py         # regex HTML → plain text
+│       ├── location_fallback.py     # Apify location + regex fallback
+│       ├── inserter.py              # bulk insert into jobs table
+│       └── pre_filter.py            # FR-10/11/12 phrase matching rules
+├── config/
+│   ├── agent.yaml                   # Apify actor config + run_input
+│   ├── profile.yaml                 # user eligibility flags (controls pre-filter rules)
+│   └── phrase_lists.yaml            # curated phrase lists for FR-10/11/12
+├── scripts/
+│   ├── run_pipeline.py              # full pipeline runner
+│   ├── test_db_connection.py        # Phase 1 verification
+│   ├── test_apify_fetch.py          # Phase 2 verification
+│   ├── test_deduplicator.py         # Phase 3 verification
+│   ├── test_preprocessing.py        # Phase 4 verification
+│   └── test_pre_filter.py           # Phase 5 unit tests (7 cases)
+├── sql_migrations/
+│   ├── schema_preprocessing.sql     # Team 1 tables + handoff view
+│   ├── schema_openclaw_processing.sql  # Team 2 tables + ranked view
+│   └── schema_dedup_helpers.sql     # increment_seen_batch() RPC function
+├── .env                             (gitignored)
+├── requirements.txt
+├── CLAUDE.md
+├── PLAN.md
+└── Job_Harvest_Agent_SRS_v1.3.md
+```
+
 ## Database Schema
 
-Run migrations in order: `schema_preprocessing.sql` first, then `schema_openclaw_processing.sql`.
+Run migrations in order: `schema_preprocessing.sql` → `schema_dedup_helpers.sql` → `schema_openclaw_processing.sql`.
 
 ### `jobs` table (core state machine)
 
@@ -68,7 +116,7 @@ Scoring dimensions (each 0–100): `tech_stack_score`, `seniority_score`, `domai
 
 ### Pre-filter rules (script layer, zero LLM cost)
 
-Three rules, each gated by the user's `profile.yaml` eligibility flags:
+Three rules, each gated by `config/profile.yaml` eligibility flags:
 
 | Rule | Trigger flag | Discard reason code |
 |---|---|---|
@@ -76,45 +124,44 @@ Three rules, each gated by the user's `profile.yaml` eligibility flags:
 | FR-11: ITAR | `eligibility.itar_eligible = false` | `ITAR_RESTRICTION` |
 | FR-12: Active clearance | `clearance_current = false` | `ACTIVE_CLEARANCE_REQUIRED` |
 
-FR-12 has nuance: if `clearance_eligible = true`, only "active required on day one" phrases discard; conditional phrases (`"ability to obtain"`, `"clearable"`) pass through as `ambiguous` for the agent.
+FR-12 nuance: if `clearance_eligible = true`, only "active required on day one" phrases discard; conditional phrases (`"ability to obtain"`, `"clearable"`) pass through as `ambiguous`.
 
-Phrase lists use **full phrases only**, never single keywords. Bare `"TS/SCI"` alone is not a valid trigger phrase.
+Phrase lists in `config/phrase_lists.yaml` use **full phrases only** — never single keywords.
 
 After pre-filter:
 - `discard` → `agent_status = 'skipped'`, `final_bucket = 'DISQUALIFIED'`
 - `pass` → `agent_status = 'pending'`
 - `ambiguous` → `agent_status = 'pending'`, `disqualifier_flags` populated
 
-### OpenClaw agent reasoning
+### OpenClaw agent reasoning (Team 2)
 
-1. **Implicit disqualifier detection** — contextual signals not catchable by keyword matching (e.g., defense-adjacent language, embedded citizenship requirements)
-2. **5-dimension scoring** — tech stack, seniority, domain, clearance, overall fit; each 0–100 with a one-sentence reason
-3. **Decision** — `ats_score < llm_fit_threshold` → `DISQUALIFIED`; above threshold → `QUALIFIED` or `AMBIGUOUS` based on confidence
+1. **Implicit disqualifier detection** — contextual signals not catchable by keyword matching
+2. **5-dimension scoring** — tech stack, seniority, domain, clearance, overall fit; each 0–100
+3. **Decision** — `ats_score < llm_fit_threshold` → `DISQUALIFIED`; above → `QUALIFIED` or `AMBIGUOUS`
 4. **Write-back** — update `jobs.latest_ats_score`, `jobs.final_bucket`, `jobs.agent_status = 'evaluated'`
 
-`llm_fit_threshold` is model-dependent and must be calibrated per LLM. The threshold in `agent.yaml` is not portable across models.
+`llm_fit_threshold` is model-dependent and must be calibrated per LLM.
 
-## Planned Configuration Files
+## Configuration Files
 
-- `profile.yaml` — user eligibility flags, YOE, skills, target roles, salary min, preferred locations
-- `agent.yaml` — poll interval, Apify actor IDs, LLM model name, `llm_fit_threshold`, notification channel/endpoint
-- `config/phrase_lists.yaml` — curated phrase lists for FR-10, FR-11, FR-12 rules; user-editable
+- `config/profile.yaml` — eligibility flags; controls which pre-filter rules run and how strictly
+- `config/agent.yaml` — Apify actor ID, run_input parameters (timeRange, limit, titleSearch, etc.)
+- `config/phrase_lists.yaml` — phrase lists for FR-10/11/12; user-editable, full phrases only
+
+## Environment Variables
+
+```
+SUPABASE_URL=
+SUPABASE_SERVICE_ROLE_KEY=
+APIFY_TOKEN=
+```
 
 ## Decision Reason Codes
 
 `DUPLICATE_POSTING` | `SPONSORSHIP_NOT_OFFERED` | `ITAR_RESTRICTION` | `ACTIVE_CLEARANCE_REQUIRED` | `IMPLICIT_DISQUALIFIER` | `LOW_FIT_SCORE`
 
-## Implementation Order
+## Open Questions (for Team 2)
 
-When building out the codebase:
-1. Run SQL migrations in Supabase
-2. Script layer: HTML stripper → deduplicator → location fallback → pre-filter
-3. OpenClaw agent: implicit disqualifier detection → 5-dimension scoring → write-back
-4. Notification pipeline
-5. Scheduler wiring
-
-## Open Questions (from SRS)
-
-1. Which LLM is the primary target? (Threshold calibration is model-specific)
+1. Which LLM is the primary target? (`llm_fit_threshold` calibration is model-specific)
 2. Which notification channels are available on the deployment environment?
 3. Maximum token budget per OpenClaw run? (Affects batch sizing)
