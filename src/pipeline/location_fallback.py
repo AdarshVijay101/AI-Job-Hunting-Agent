@@ -16,11 +16,6 @@ _COMPILED = [re.compile(p, re.IGNORECASE) for p in _PATTERNS]
 
 
 def resolve_location(apify_location: str | None, jd: str | None) -> str | None:
-    """
-    Returns apify_location if non-empty.
-    Falls back to regex scan of jd if apify_location is null/empty.
-    Returns None if nothing found.
-    """
     if apify_location and apify_location.strip():
         return apify_location.strip()
 
