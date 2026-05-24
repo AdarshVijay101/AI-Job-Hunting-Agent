@@ -3,3 +3,4 @@ httpx
 beautifulsoup4
 pyyaml
 python-dotenv
+pytest>=7.0

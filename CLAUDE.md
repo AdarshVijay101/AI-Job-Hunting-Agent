@@ -34,6 +34,24 @@ python scripts/run_pipeline.py
 python scripts/run_pipeline.py --reprocess
 ```
 
+## Testing
+
+**TDD is the default.** Write tests before implementing any new module. Red → green → refactor.
+
+```bash
+# Unit tests — no external deps, always fast
+pytest tests/unit/ -v
+
+# Integration tests — require .env with Supabase + Apify credentials
+pytest tests/ -m integration -v
+
+# All non-integration tests (same as unit-only)
+pytest tests/ -m "not integration" -v
+```
+
+Unit tests cover `html_stripper`, `location_fallback`, and `pre_filter` (pure functions, no DB).  
+Integration tests cover `db_connection`, `apify_fetch`, `deduplicator`, and `inserter`.
+
 ## Architecture
 
 The system uses a **two-team model** with Supabase (PostgreSQL) as the sole communication layer between teams. There are no direct calls between the script layer and the agent.
@@ -70,12 +88,19 @@ job-hunt-agent/
 │   ├── profile.yaml                 # user eligibility flags (controls pre-filter rules)
 │   └── phrase_lists.yaml            # curated phrase lists for FR-10/11/12
 ├── scripts/
-│   ├── run_pipeline.py              # full pipeline runner
-│   ├── test_db_connection.py        # Phase 1 verification
-│   ├── test_apify_fetch.py          # Phase 2 verification
-│   ├── test_deduplicator.py         # Phase 3 verification
-│   ├── test_preprocessing.py        # Phase 4 verification
-│   └── test_pre_filter.py           # Phase 5 unit tests (7 cases)
+│   └── run_pipeline.py              # full pipeline runner
+├── tests/
+│   ├── conftest.py                  # load_dotenv for all tests
+│   ├── unit/
+│   │   ├── test_html_stripper.py    # 12 tests — pure functions, no DB
+│   │   ├── test_location_fallback.py # 10 tests — pure functions, no DB
+│   │   └── test_pre_filter.py       # 7 tests  — pure functions, no DB
+│   └── integration/
+│       ├── conftest.py              # supabase_client fixture
+│       ├── test_db_connection.py    # Phase 1 — tables/views accessible
+│       ├── test_apify_fetch.py      # Phase 2 — live Apify call
+│       ├── test_deduplicator.py     # Phase 3 — insert/dedup/seen_count
+│       └── test_inserter.py         # Phase 4 — insert + html strip + status
 ├── sql_migrations/
 │   ├── schema_preprocessing.sql     # Team 1 tables + handoff view
 │   ├── schema_openclaw_processing.sql  # Team 2 tables + ranked view

@@ -221,11 +221,13 @@ OpenClaw (Team 2) can begin their work. The `v_openclaw_pending_jobs` view is po
 
 These Claude Code skills (`/skill-name`) map directly to stages in this plan.
 
-### `/tdd` — use when implementing each phase
+### `/tdd` — **default for every phase**
 
-Each phase already has defined test cases. Use `/tdd` to drive implementation with the red-green-refactor loop. Particularly useful for:
+**TDD is the rule of thumb.** Before writing any `.py` file, write the tests first. Red → green → refactor.
+
+Each phase has defined test cases — use `/tdd` to drive implementation. Particularly critical for:
 - Phase 3 (deduplicator): upsert logic has edge cases (race conditions, bulk queries)
-- Phase 5 (pre-filter): phrase matching logic with false-positive constraints is test-first territory
+- Phase 5 (pre-filter): phrase matching with false-positive constraints is test-first territory
 
 Invoke before writing any new `.py` file: `/tdd implement the deduplicator per PLAN.md Phase 3`
 
@@ -258,6 +260,7 @@ Invoke once: after Phase 5 is complete, before sharing DB access.
 ```
 job-hunt-agent/
 ├── src/
+│   ├── db.py
 │   ├── fetch/
 │   │   └── apify_client.py
 │   └── pipeline/
@@ -270,9 +273,25 @@ job-hunt-agent/
 │   ├── profile.yaml
 │   ├── agent.yaml
 │   └── phrase_lists.yaml
+├── tests/
+│   ├── conftest.py
+│   ├── unit/
+│   │   ├── test_html_stripper.py
+│   │   ├── test_location_fallback.py
+│   │   └── test_pre_filter.py
+│   └── integration/
+│       ├── conftest.py
+│       ├── test_db_connection.py
+│       ├── test_apify_fetch.py
+│       ├── test_deduplicator.py
+│       └── test_inserter.py
+├── scripts/
+│   └── run_pipeline.py
 ├── sql_migrations/
 │   ├── schema_preprocessing.sql
+│   ├── schema_dedup_helpers.sql
 │   └── schema_openclaw_processing.sql
+├── pytest.ini
 ├── .env                  (gitignored)
 ├── requirements.txt
 ├── CLAUDE.md
@@ -306,4 +325,5 @@ httpx
 beautifulsoup4
 pyyaml
 python-dotenv
+pytest>=7.0
 ```
