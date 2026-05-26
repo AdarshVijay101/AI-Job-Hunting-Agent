@@ -129,6 +129,8 @@ celerybeat.pid
 
 # Environments
 .env
+local_resume.txt
+outputs/
 .venv
 env/
 venv/

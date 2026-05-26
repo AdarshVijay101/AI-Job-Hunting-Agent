@@ -1,0 +1,20 @@
+poll_interval_hours: 4
+pipeline_command: "python scripts/run_pipeline.py"
+
+llm:
+  provider: "anthropic"
+  model: "claude-sonnet-4-6"
+  fit_threshold: 70
+  max_jobs_per_run: 5
+  batch_size: 5
+  stop_on_quota_error: true
+
+exports:
+  enabled: true
+  format: "csv"
+  output_dir: "outputs"
+
+notifications:
+  enabled: true
+  channel: "console"
+  webhook_url_env: "NOTIFICATION_WEBHOOK_URL"
