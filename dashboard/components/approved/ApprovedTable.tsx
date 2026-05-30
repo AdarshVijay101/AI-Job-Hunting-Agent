@@ -1,11 +1,14 @@
 'use client'
 
 import { useState, useMemo } from 'react'
-import { ExternalLink } from 'lucide-react'
+import { ExternalLink, ChevronUp, ChevronDown, ChevronsUpDown } from 'lucide-react'
 import { SlidePanel } from '@/components/ui/SlidePanel'
 import { Badge } from '@/components/ui/Badge'
 import { EmptyState } from '@/components/ui/EmptyState'
-import { filterApprovedJobs, type ApprovedJob, type ApprovedFilters } from '@/lib/utils/approved'
+import {
+  filterApprovedJobs, sortApprovedJobs,
+  type ApprovedJob, type ApprovedFilters, type SortColumn, type SortDir,
+} from '@/lib/utils/approved'
 import { formatScore, formatDate } from '@/lib/utils/transforms'
 
 interface Props {
@@ -129,11 +132,40 @@ function JobDetail({ job }: { job: ApprovedJob }) {
   )
 }
 
+const COLUMNS: { key: SortColumn | null; label: string }[] = [
+  { key: 'company_name', label: 'Company' },
+  { key: 'job_title',    label: 'Role' },
+  { key: null,           label: 'Location' },
+  { key: null,           label: 'Source' },
+  { key: 'ats_score',    label: 'Score' },
+  { key: 'decision',     label: 'Decision' },
+  { key: 'evaluated_at', label: 'Evaluated' },
+]
+
+function SortIcon({ column, sortCol, sortDir }: { column: SortColumn | null; sortCol: SortColumn; sortDir: SortDir }) {
+  if (!column) return null
+  if (column !== sortCol) return <ChevronsUpDown size={12} className="text-zinc-600" />
+  return sortDir === 'asc'
+    ? <ChevronUp size={12} className="text-indigo-400" />
+    : <ChevronDown size={12} className="text-indigo-400" />
+}
+
 export function ApprovedTable({ jobs, sources }: Props) {
   const [filters, setFilters] = useState<ApprovedFilters>({})
   const [selected, setSelected] = useState<ApprovedJob | null>(null)
+  const [sortCol, setSortCol]   = useState<SortColumn>('ats_score')
+  const [sortDir, setSortDir]   = useState<SortDir>('desc')
 
-  const filtered = useMemo(() => filterApprovedJobs(jobs, filters), [jobs, filters])
+  const filtered = useMemo(() => {
+    const f = filterApprovedJobs(jobs, filters)
+    return sortApprovedJobs(f, sortCol, sortDir)
+  }, [jobs, filters, sortCol, sortDir])
+
+  function handleSort(col: SortColumn | null) {
+    if (!col) return
+    if (col === sortCol) setSortDir(d => d === 'asc' ? 'desc' : 'asc')
+    else { setSortCol(col); setSortDir('desc') }
+  }
 
   const hasFilters = !!(filters.source || filters.decision || filters.dateFrom || filters.dateTo)
 
@@ -194,9 +226,16 @@ export function ApprovedTable({ jobs, sources }: Props) {
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b border-zinc-800">
-                {['Company', 'Role', 'Location', 'Source', 'Score', 'Decision', 'Evaluated'].map(h => (
-                  <th key={h} className="px-4 py-2.5 text-left text-xs font-medium uppercase tracking-wider text-zinc-500">
-                    {h}
+                {COLUMNS.map(col => (
+                  <th
+                    key={col.label}
+                    onClick={() => handleSort(col.key)}
+                    className={`px-4 py-2.5 text-left text-xs font-medium uppercase tracking-wider text-zinc-500 select-none ${col.key ? 'cursor-pointer hover:text-zinc-300' : ''}`}
+                  >
+                    <span className="inline-flex items-center gap-1">
+                      {col.label}
+                      <SortIcon column={col.key} sortCol={sortCol} sortDir={sortDir} />
+                    </span>
                   </th>
                 ))}
               </tr>
@@ -209,7 +248,21 @@ export function ApprovedTable({ jobs, sources }: Props) {
                   className="cursor-pointer border-b border-zinc-800/50 last:border-0 hover:bg-zinc-800/30 transition-colors"
                 >
                   <td className="px-4 py-3 text-xs text-zinc-300">{job.company_name ?? '—'}</td>
-                  <td className="px-4 py-3 text-xs text-zinc-100 font-medium max-w-[200px] truncate">{job.job_title ?? '—'}</td>
+                  <td className="px-4 py-3 text-xs font-medium max-w-[200px] truncate">
+                    {job.listing_link ? (
+                      <a
+                        href={job.listing_link}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={e => e.stopPropagation()}
+                        className="text-indigo-400 hover:text-indigo-300 hover:underline transition-colors"
+                      >
+                        {job.job_title ?? '—'}
+                      </a>
+                    ) : (
+                      <span className="text-zinc-100">{job.job_title ?? '—'}</span>
+                    )}
+                  </td>
                   <td className="px-4 py-3 text-xs text-zinc-400">{job.location ?? '—'}</td>
                   <td className="px-4 py-3 text-xs text-zinc-400">{job.source}</td>
                   <td className="px-4 py-3 text-xs tabular-nums text-zinc-200">{formatScore(job.ats_score)}</td>

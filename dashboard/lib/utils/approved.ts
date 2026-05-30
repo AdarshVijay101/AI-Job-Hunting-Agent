@@ -57,3 +57,28 @@ export function filterApprovedJobs(jobs: ApprovedJob[], filters: ApprovedFilters
     return true
   })
 }
+
+export type SortColumn = 'company_name' | 'job_title' | 'ats_score' | 'decision' | 'evaluated_at'
+export type SortDir = 'asc' | 'desc'
+
+const DECISION_ORDER: Record<string, number> = { QUALIFIED: 0, AMBIGUOUS: 1, DISQUALIFIED: 2 }
+
+export function sortApprovedJobs(jobs: ApprovedJob[], column: SortColumn, dir: SortDir): ApprovedJob[] {
+  return [...jobs].sort((a, b) => {
+    let cmp = 0
+
+    if (column === 'ats_score') {
+      cmp = (a.ats_score ?? 0) - (b.ats_score ?? 0)
+    } else if (column === 'decision') {
+      cmp = (DECISION_ORDER[a.decision] ?? 99) - (DECISION_ORDER[b.decision] ?? 99)
+    } else if (column === 'evaluated_at') {
+      cmp = (a.evaluated_at ?? '').localeCompare(b.evaluated_at ?? '')
+    } else {
+      const av = (a[column] ?? '').toLowerCase()
+      const bv = (b[column] ?? '').toLowerCase()
+      cmp = av.localeCompare(bv)
+    }
+
+    return dir === 'asc' ? cmp : -cmp
+  })
+}

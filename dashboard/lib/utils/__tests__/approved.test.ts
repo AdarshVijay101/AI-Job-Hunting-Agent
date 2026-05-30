@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { filterApprovedJobs } from '../approved'
+import { filterApprovedJobs, sortApprovedJobs } from '../approved'
 
 const makeJob = (source: string, evaluated_at: string | null, decision = 'QUALIFIED') => ({
   job_id: crypto.randomUUID(),
@@ -99,4 +99,56 @@ describe('filterApprovedJobs', () => {
 
   it('empty input returns empty', () =>
     expect(filterApprovedJobs([], { source: 'LinkedIn' })).toEqual([]))
+})
+
+const SORT_JOBS = [
+  { ...JOBS[0], company_name: 'Zebra',  job_title: 'Manager',   ats_score: 60, decision: 'QUALIFIED',  evaluated_at: '2026-05-01T00:00:00Z' },
+  { ...JOBS[1], company_name: 'Acme',   job_title: 'Engineer',  ats_score: 90, decision: 'QUALIFIED',  evaluated_at: '2026-05-20T00:00:00Z' },
+  { ...JOBS[2], company_name: 'Mirage', job_title: 'Analyst',   ats_score: 75, decision: 'AMBIGUOUS',  evaluated_at: '2026-05-10T00:00:00Z' },
+]
+
+describe('sortApprovedJobs', () => {
+  it('sorts by ats_score desc', () => {
+    const result = sortApprovedJobs(SORT_JOBS, 'ats_score', 'desc')
+    expect(result.map(j => j.ats_score)).toEqual([90, 75, 60])
+  })
+
+  it('sorts by ats_score asc', () => {
+    const result = sortApprovedJobs(SORT_JOBS, 'ats_score', 'asc')
+    expect(result.map(j => j.ats_score)).toEqual([60, 75, 90])
+  })
+
+  it('sorts by company_name asc (case-insensitive)', () => {
+    const result = sortApprovedJobs(SORT_JOBS, 'company_name', 'asc')
+    expect(result.map(j => j.company_name)).toEqual(['Acme', 'Mirage', 'Zebra'])
+  })
+
+  it('sorts by company_name desc', () => {
+    const result = sortApprovedJobs(SORT_JOBS, 'company_name', 'desc')
+    expect(result.map(j => j.company_name)).toEqual(['Zebra', 'Mirage', 'Acme'])
+  })
+
+  it('sorts by job_title asc', () => {
+    const result = sortApprovedJobs(SORT_JOBS, 'job_title', 'asc')
+    expect(result.map(j => j.job_title)).toEqual(['Analyst', 'Engineer', 'Manager'])
+  })
+
+  it('sorts by decision: QUALIFIED before AMBIGUOUS', () => {
+    const result = sortApprovedJobs(SORT_JOBS, 'decision', 'asc')
+    expect(result[result.length - 1].decision).toBe('AMBIGUOUS')
+  })
+
+  it('sorts by evaluated_at desc (newest first)', () => {
+    const result = sortApprovedJobs(SORT_JOBS, 'evaluated_at', 'desc')
+    expect(result[0].evaluated_at).toBe('2026-05-20T00:00:00Z')
+  })
+
+  it('does not mutate the original array', () => {
+    const copy = [...SORT_JOBS]
+    sortApprovedJobs(SORT_JOBS, 'ats_score', 'desc')
+    expect(SORT_JOBS).toEqual(copy)
+  })
+
+  it('empty input returns empty', () =>
+    expect(sortApprovedJobs([], 'ats_score', 'desc')).toEqual([]))
 })
