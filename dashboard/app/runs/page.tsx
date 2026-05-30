@@ -1,3 +1,5 @@
+export const dynamic = 'force-dynamic'
+
 import { PageHeader } from '@/components/layout/PageHeader'
 import { RunsTable } from '@/components/runs/RunsTable'
 import { getSupabaseClient } from '@/lib/supabase/server'

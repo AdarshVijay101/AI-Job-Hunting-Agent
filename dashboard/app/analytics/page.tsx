@@ -1,3 +1,5 @@
+export const dynamic = 'force-dynamic'
+
 import { PageHeader } from '@/components/layout/PageHeader'
 import { AnalyticsSections } from '@/components/analytics/AnalyticsSections'
 import { getSupabaseClient } from '@/lib/supabase/server'

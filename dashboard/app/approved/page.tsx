@@ -1,3 +1,5 @@
+export const dynamic = 'force-dynamic'
+
 import { PageHeader } from '@/components/layout/PageHeader'
 import { ApprovedTable } from '@/components/approved/ApprovedTable'
 import { getSupabaseClient } from '@/lib/supabase/server'

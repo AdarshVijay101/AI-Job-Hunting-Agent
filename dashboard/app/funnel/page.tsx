@@ -1,3 +1,5 @@
+export const dynamic = 'force-dynamic'
+
 import { PageHeader } from '@/components/layout/PageHeader'
 import { FunnelCharts } from '@/components/funnel/FunnelCharts'
 import { getSupabaseClient } from '@/lib/supabase/server'

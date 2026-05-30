@@ -69,6 +69,6 @@ describe('computePrefilterBreakdown', () => {
   it('empty input returns empty array',        () => expect(computePrefilterBreakdown([])).toEqual([]))
   it('null prefilter_reasons handled safely',  () => {
     const jobs = [{ prefilter_decision: 'pass', agent_status: 'pending', final_bucket: null, prefilter_reasons: null }]
-    expect(computePrefilterBreakdown(jobs as any)).toEqual([])
+    expect(computePrefilterBreakdown(jobs as unknown as Parameters<typeof computePrefilterBreakdown>[0])).toEqual([])
   })
 })
