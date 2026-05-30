@@ -48,7 +48,10 @@ export function filterAllJobs(jobs: AllJob[], filters: AllJobFilters): AllJob[] 
     if (prefilterDecision && prefilterDecision !== job.prefilter_decision) return false
     if (agentStatus       && agentStatus       !== job.agent_status)       return false
     if (finalBucket       && finalBucket       !== (job.final_bucket ?? '')) return false
-    if (company && !(job.company_name ?? '').toLowerCase().includes(company.toLowerCase())) return false
+    if (company && !(
+      (job.company_name ?? '').toLowerCase().includes(company.toLowerCase()) ||
+      (job.job_title ?? '').toLowerCase().includes(company.toLowerCase())
+    )) return false
 
     if (hasDate) {
       if (!job.date_added) return false

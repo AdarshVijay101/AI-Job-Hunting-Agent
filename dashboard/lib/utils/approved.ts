@@ -33,6 +33,7 @@ export interface ApprovedJob {
 }
 
 export interface ApprovedFilters {
+  search?: string
   source?: string
   decision?: string
   dateFrom?: string
@@ -40,10 +41,15 @@ export interface ApprovedFilters {
 }
 
 export function filterApprovedJobs(jobs: ApprovedJob[], filters: ApprovedFilters): ApprovedJob[] {
-  const { source, decision, dateFrom, dateTo } = filters
+  const { search, source, decision, dateFrom, dateTo } = filters
   const hasDate = !!(dateFrom || dateTo)
+  const q = search?.toLowerCase()
 
   return jobs.filter(job => {
+    if (q && !(
+      (job.company_name ?? '').toLowerCase().includes(q) ||
+      (job.job_title ?? '').toLowerCase().includes(q)
+    )) return false
     if (source   && source   !== job.source)   return false
     if (decision && decision !== job.decision) return false
 

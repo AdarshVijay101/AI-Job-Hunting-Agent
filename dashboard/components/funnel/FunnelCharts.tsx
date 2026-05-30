@@ -36,8 +36,9 @@ function FunnelBar({ stages }: { stages: FunnelStage[] }) {
           />
           <Tooltip
             cursor={{ fill: 'rgba(255,255,255,0.04)' }}
-            contentStyle={{ background: '#18181b', border: '1px solid #3f3f46', borderRadius: 6 }}
+            contentStyle={{ backgroundColor: '#18181b', border: '1px solid #3f3f46', borderRadius: 6 }}
             labelStyle={{ color: '#e4e4e7', fontSize: 13 }}
+            itemStyle={{ color: '#e4e4e7', fontSize: 13 }}
             formatter={(value, _name, props) => [
               `${value as number} (${(props.payload as FunnelStage).pct}%)`,
               'Jobs',

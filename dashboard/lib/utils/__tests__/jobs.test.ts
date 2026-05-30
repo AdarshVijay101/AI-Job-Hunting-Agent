@@ -58,11 +58,19 @@ describe('filterAllJobs', () => {
   it('null final_bucket matches empty finalBucket filter', () =>
     expect(filterAllJobs(JOBS, { finalBucket: '' })).toHaveLength(4))
 
-  it('company search is case-insensitive partial match', () =>
+  it('company search is case-insensitive partial match on company_name', () =>
     expect(filterAllJobs(JOBS, { company: 'ac' })).toHaveLength(1))
 
-  it('company search matches anywhere in name', () =>
+  it('company search matches anywhere in company_name', () =>
     expect(filterAllJobs(JOBS, { company: 'eta' })).toHaveLength(1))
+
+  it('company search also matches job_title (partial, case-insensitive)', () => {
+    const jobs = [makeJob({ company_name: 'Acme', job_title: 'Frontend Engineer' })]
+    expect(filterAllJobs(jobs, { company: 'frontend' })).toHaveLength(1)
+  })
+
+  it('company search returns empty when neither company_name nor job_title matches', () =>
+    expect(filterAllJobs(JOBS, { company: 'xyz123' })).toHaveLength(0))
 
   it('dateFrom filters by date_added', () => {
     const result = filterAllJobs(JOBS, { dateFrom: '2026-05-10' })

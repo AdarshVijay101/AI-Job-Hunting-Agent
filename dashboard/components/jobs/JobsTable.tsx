@@ -135,8 +135,16 @@ export function JobsTable({ jobs, sources }: Props) {
 
   return (
     <>
-      {/* Filter toolbar */}
+      {/* Filter toolbar — ordered to match column order: Company/Role, Source, Pre-filter, Agent, Bucket, Added */}
       <div className="mb-4 flex flex-wrap items-center gap-2">
+        <input
+          type="text"
+          placeholder="Company / Role…"
+          value={filters.company ?? ''}
+          onChange={e => setFilters(f => ({ ...f, company: e.target.value }))}
+          className="h-7 rounded border border-zinc-700 bg-zinc-800 px-2 text-xs text-zinc-200 placeholder-zinc-600 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+        />
+
         <select
           value={filters.source ?? ''}
           onChange={e => setFilters(f => ({ ...f, source: e.target.value }))}
@@ -172,14 +180,6 @@ export function JobsTable({ jobs, sources }: Props) {
           <option value="">All buckets</option>
           {BUCKET_OPTIONS.map(v => <option key={v} value={v}>{v}</option>)}
         </select>
-
-        <input
-          type="text"
-          placeholder="Company…"
-          value={filters.company ?? ''}
-          onChange={e => setFilters(f => ({ ...f, company: e.target.value }))}
-          className="h-7 rounded border border-zinc-700 bg-zinc-800 px-2 text-xs text-zinc-200 placeholder-zinc-600 focus:outline-none focus:ring-1 focus:ring-indigo-500"
-        />
 
         <input
           type="date"

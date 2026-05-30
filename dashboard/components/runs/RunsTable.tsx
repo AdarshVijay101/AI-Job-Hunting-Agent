@@ -67,26 +67,8 @@ export function RunsTable({ runs }: Props) {
 
   return (
     <>
-      {/* Filter toolbar */}
+      {/* Filter toolbar — ordered to match column order: Started (date), Type, Status */}
       <div className="mb-4 flex flex-wrap items-center gap-2">
-        <select
-          value={filters.status ?? ''}
-          onChange={e => setFilters(f => ({ ...f, status: e.target.value }))}
-          className="h-7 rounded border border-zinc-700 bg-zinc-800 px-2 text-xs text-zinc-200 focus:outline-none focus:ring-1 focus:ring-indigo-500"
-        >
-          <option value="">All statuses</option>
-          {STATUS_OPTIONS.map(v => <option key={v} value={v}>{v}</option>)}
-        </select>
-
-        <select
-          value={filters.runType ?? ''}
-          onChange={e => setFilters(f => ({ ...f, runType: e.target.value }))}
-          className="h-7 rounded border border-zinc-700 bg-zinc-800 px-2 text-xs text-zinc-200 focus:outline-none focus:ring-1 focus:ring-indigo-500"
-        >
-          <option value="">All run types</option>
-          {RUN_TYPE_OPTIONS.map(v => <option key={v} value={v}>{v}</option>)}
-        </select>
-
         <input
           type="date"
           value={filters.dateFrom ?? ''}
@@ -100,6 +82,24 @@ export function RunsTable({ runs }: Props) {
           onChange={e => setFilters(f => ({ ...f, dateTo: e.target.value }))}
           className="h-7 rounded border border-zinc-700 bg-zinc-800 px-2 text-xs text-zinc-200 focus:outline-none focus:ring-1 focus:ring-indigo-500"
         />
+
+        <select
+          value={filters.runType ?? ''}
+          onChange={e => setFilters(f => ({ ...f, runType: e.target.value }))}
+          className="h-7 rounded border border-zinc-700 bg-zinc-800 px-2 text-xs text-zinc-200 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+        >
+          <option value="">All run types</option>
+          {RUN_TYPE_OPTIONS.map(v => <option key={v} value={v}>{v}</option>)}
+        </select>
+
+        <select
+          value={filters.status ?? ''}
+          onChange={e => setFilters(f => ({ ...f, status: e.target.value }))}
+          className="h-7 rounded border border-zinc-700 bg-zinc-800 px-2 text-xs text-zinc-200 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+        >
+          <option value="">All statuses</option>
+          {STATUS_OPTIONS.map(v => <option key={v} value={v}>{v}</option>)}
+        </select>
 
         {hasFilters && (
           <button

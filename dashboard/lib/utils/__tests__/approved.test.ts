@@ -99,6 +99,34 @@ describe('filterApprovedJobs', () => {
 
   it('empty input returns empty', () =>
     expect(filterApprovedJobs([], { source: 'LinkedIn' })).toEqual([]))
+
+  it('search filters by company_name (partial, case-insensitive)', () => {
+    const jobs = [
+      makeJob('LinkedIn', null, 'QUALIFIED'),
+      { ...makeJob('LinkedIn', null, 'QUALIFIED'), company_name: 'Beta Corp', job_title: 'Manager' },
+    ]
+    expect(filterApprovedJobs(jobs, { search: 'acme' })).toHaveLength(1)
+  })
+
+  it('search filters by job_title (partial, case-insensitive)', () => {
+    const jobs = [
+      makeJob('LinkedIn', null, 'QUALIFIED'),
+      { ...makeJob('LinkedIn', null, 'QUALIFIED'), company_name: 'Beta Corp', job_title: 'Manager' },
+    ]
+    expect(filterApprovedJobs(jobs, { search: 'manager' })).toHaveLength(1)
+  })
+
+  it('empty search string returns all jobs', () =>
+    expect(filterApprovedJobs(JOBS, { search: '' })).toHaveLength(4))
+
+  it('search composes with other filters (AND)', () => {
+    const jobs = [
+      makeJob('LinkedIn', '2026-05-01T00:00:00Z', 'QUALIFIED'),
+      { ...makeJob('Indeed', '2026-05-01T00:00:00Z', 'QUALIFIED'), company_name: 'Beta Corp', job_title: 'Manager' },
+    ]
+    const result = filterApprovedJobs(jobs, { search: 'acme', source: 'LinkedIn' })
+    expect(result).toHaveLength(1)
+  })
 })
 
 const SORT_JOBS = [

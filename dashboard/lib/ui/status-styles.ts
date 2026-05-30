@@ -15,6 +15,10 @@ const STYLES: Record<string, string> = {
   skipped:      'bg-zinc-800 text-zinc-400',
   not_ready:    'bg-zinc-800 text-zinc-400',
   error:        'bg-red-950 text-red-400',
+  // agent_run status
+  started:      'bg-blue-950 text-blue-400',
+  completed:    'bg-green-950 text-green-400',
+  failed:       'bg-red-950 text-red-400',
 }
 
 const FALLBACK = 'bg-zinc-800 text-zinc-400'
