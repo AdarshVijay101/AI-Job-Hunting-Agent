@@ -1,0 +1,4 @@
+job_id,resume_id,human_decision,notes
+uuid-goes-here,uuid-goes-here,QUALIFIED,"Clear match for role"
+uuid-goes-here,uuid-goes-here,AMBIGUOUS,"Missing 1 year of experience but has great side projects"
+uuid-goes-here,uuid-goes-here,DISQUALIFIED,"Hard gate failed: missing required security clearance"

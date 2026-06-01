@@ -1,5 +1,5 @@
 poll_interval_hours: 4
-pipeline_command: "python scripts/run_pipeline.py"
+pipeline_command: "{python} scripts/run_pipeline.py"
 
 llm:
   provider: "anthropic"

@@ -4,28 +4,30 @@ This document is the starting point for Team 2 (OpenClaw agent). Team 1's script
 
 ---
 
-## What Team 1 Built
-
-A fully automated fetch-to-pre-filter pipeline:
+A fully automated fetch-to-pre-filter pipeline driven by the OpenClaw cron scheduler:
 
 ```
-[Scheduler] → [Apify fetch] → [Deduplicator] → [Preprocessor] → [Pre-filter scripts]
-                                                                         ↓
-                                                              [Supabase: jobs table]
-                                                                         ↓
-                                             [OpenClaw agent reads v_openclaw_pending_jobs]
-                                                                         ↓
-                                                        [job_evaluations table + notifications]
+[OpenClaw Cron]
+       ↓ (every 4 hours)
+[openclaw_job_harvest_entrypoint.sh]
+       ↓
+[run_openclaw_cycle.py]
+       ↓
+[run_pipeline.py] → [Apify fetch] → [Deduplicator] → [Preprocessor] → [Pre-filter scripts]
+                                                                               ↓
+                                                                    [Supabase: jobs table]
+                                                                               ↓
+                                                   [OpenClaw agent reads v_openclaw_pending_jobs]
+                                                                               ↓
+                                                              [job_evaluations table + notifications]
 ```
 
-When `python scripts/run_pipeline.py` runs, it:
-1. Fetches up to 200 job postings from Apify (Workday/Greenhouse/Lever/Ashby ATS scraper)
-2. Deduplicates by `listing_link`; increments `seen_count` on re-fetched postings
-3. Strips HTML from the JD, resolves location, bulk-inserts new jobs
-4. Runs phrase-matching pre-filters (FR-10 sponsorship, FR-11 ITAR, FR-12 clearance)
-5. Jobs that survive pre-filter land in `v_openclaw_pending_jobs` with `agent_status = 'pending'`
-
-Your agent reads from that view and does nothing else until it's ready to write back.
+The orchestration operates as follows:
+1. The **OpenClaw Gateway cron** triggers `scripts/openclaw_job_harvest_entrypoint.sh` every 4 hours.
+2. The entrypoint invokes `scripts/run_openclaw_cycle.py` using the virtual environment Python.
+3. `run_openclaw_cycle.py` runs the harvesting pipeline `scripts/run_pipeline.py`.
+4. The pipeline fetches up to 200 jobs from Apify, deduplicates them, extracts details, runs pre-filters (sponsorship, ITAR, clearance), and inserts clean jobs into Supabase.
+5. Survived jobs populate `v_openclaw_pending_jobs` where they are picked up and evaluated by the OpenClaw agent, writing results back to Supabase, exporting a CSV, and printing notification summaries.
 
 ---
 
