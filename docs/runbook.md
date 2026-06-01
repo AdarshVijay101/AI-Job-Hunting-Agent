@@ -13,6 +13,24 @@ ANTHROPIC_MAX_TOKENS=12000
 
 ---
 
+## One-Time Setup
+
+### Seed the Active Resume
+Before the first pipeline run, load your resume into the `resume_versions` table. Place your resume as plain text in `local_resume.txt` at the repo root, then run:
+```bash
+python scripts/seed_active_resume.py
+```
+Re-run this any time you update your resume. The script disables all previously active resumes before inserting the new one.
+
+### Register the Cron Job (OpenClaw CLI)
+If you're using the OpenClaw scheduler, register the pipeline as a 4-hour recurring job:
+```bash
+bash scripts/register_openclaw_job_harvest_cron.sh
+```
+This calls `openclaw cron add --name job-harvest-cycle --every 4h` pointing at `openclaw_job_harvest_entrypoint.sh`, which wraps the Python cycle script with logging and venv validation.
+
+---
+
 ## Core Commands
 
 ### 1. Full Pipeline Run (The standard daily run)

@@ -21,8 +21,8 @@ This document outlines the purpose of the key files in the OpenClaw ATS engine.
     *   **Modify?**: No.
 
 *   **`scripts/run_pipeline.py`**
-    *   **Purpose**: Legacy CLI wrapper. Should be deprecated/removed as `run_openclaw_cycle.py` now uses direct module imports.
-    *   **Modify?**: Ignore or delete.
+    *   **Purpose**: Team 1 pipeline runner — fetch → dedup → insert → prefilter. Does not run LLM evaluation. Use `--reprocess` to re-run the pre-filter on all existing jobs (e.g. after updating `phrase_lists.yaml`).
+    *   **Modify?**: No.
 
 ## Core Logic
 
@@ -33,6 +33,22 @@ This document outlines the purpose of the key files in the OpenClaw ATS engine.
     *   **Tables Touched**: None directly (returns objects to orchestrator).
     *   **Dashboard Dependency**: No (but defines what the dashboard receives).
     *   **Modify?**: No (unless modifying ATS scoring thresholds).
+
+## Setup
+
+*   **`scripts/seed_active_resume.py`**
+    *   **Purpose**: Seeds the `resume_versions` table from a local `local_resume.txt` file. Disables all current active resumes first, then inserts the new one as `is_active = true`. Run this once before the first pipeline execution, and any time the resume is updated.
+    *   **Inputs**: `local_resume.txt` in the repo root, Supabase env vars.
+    *   **Outputs**: Updated `resume_versions` table.
+    *   **Modify?**: No.
+
+*   **`scripts/openclaw_job_harvest_entrypoint.sh`**
+    *   **Purpose**: Bash harness for scheduled/unattended execution. Validates `.env` existence, venv activation (with WSL fallback to `.venv_wsl`), and that the cycle script exists, then runs `scripts/run_openclaw_cycle.py` with output appended to `logs/openclaw_job_harvest.log`.
+    *   **Modify?**: Only to update the log path or venv path for your environment.
+
+*   **`scripts/register_openclaw_job_harvest_cron.sh`**
+    *   **Purpose**: Registers the pipeline as a recurring job with the OpenClaw CLI scheduler (every 4 hours). Runs `openclaw doctor --fix` first, then `openclaw cron add`. Falls back to `~/.npm-global/bin/openclaw` if the CLI isn't in PATH.
+    *   **Modify?**: Only to change the schedule interval.
 
 ## Utilities & Auditing
 

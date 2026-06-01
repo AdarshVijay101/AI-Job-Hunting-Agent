@@ -10,6 +10,9 @@ The LLM's raw JSON output is passed into a strict Pydantic model (`LLMEvaluation
 * If the LLM returns invalid JSON, missing fields, or incorrect data types, Pydantic throws a validation error.
 * The backend catches this, logs the evaluation as `failed` (saving the raw output for debugging), and **prevents** any corrupted data from reaching the dashboard views.
 
+### Requirement Field Sanitizer
+Before Pydantic validation runs, the orchestrator applies a silent sanitizer to the LLM's requirement match objects. LLMs occasionally confuse the `requirement_type` field (which should be `tech_stack`, `seniority`, `domain`, or `clearance`) with the `requirement_importance` field (which should be `HARD_GATE`, `REQUIRED`, `PREFERRED`, or `RESPONSIBILITY`). The sanitizer detects when an importance-level value appears in the type field and swaps them into the correct fields automatically. This happens silently — no error is raised and no evaluation is marked failed. The fix is applied in `src/contracts/job_evaluation_contract.py` before the Pydantic model is instantiated.
+
 ## 3. Deterministic Python Scoring
 The validated JSON evidence is passed into our Python rules engine (`src/contracts/job_evaluation_contract.py`). The Python engine calculates the actual scores.
 
@@ -48,6 +51,9 @@ Based on the ATS score and the Hard Gate logic, the Python engine assigns one of
 * **`QUALIFIED`**: Strong skill match, no hard gate failure, ATS score >= 70.
 * **`AMBIGUOUS`**: Some required gaps, transferable skills exist, ATS score 40–69, no hard gate failure.
 * **`DISQUALIFIED`**: True hard gate failed, or ATS score < 40, or core skill family completely missing.
+
+### Practical Mode: Transferable Rescue Rule
+In `practical` mode, there is a secondary rule that can promote a borderline job from the 40–55 score range up to `AMBIGUOUS` even if the raw ATS score alone would suggest `DISQUALIFIED`. If the engine detects **3 or more REQUIRED or RESPONSIBILITY matches** in the proof layer, it treats the candidate as having meaningful transferable overlap and assigns `AMBIGUOUS` rather than `DISQUALIFIED`. This prevents the system from being overly harsh on candidates who partially match a complex role. Jobs scoring above 55 or below 40 are not affected by this rule.
 
 ## 6. Hard-Gate Logic
 The LLM will sometimes flag a `hard_disqualifier` boolean if it thinks the candidate lacks a skill. In `practical` mode, the Python engine intercepts this.
