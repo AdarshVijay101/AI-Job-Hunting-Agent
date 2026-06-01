@@ -8,6 +8,12 @@ The OpenClaw ATS Engine is completely LLM provider-neutral. It supports switchin
 ## 2. Configuration (`.env`)
 The backend operator chooses the LLM provider/model. This can be configured in the `.env` file or overridden via runtime CLI flags.
 
+*   `qwen`: Uses `QWEN_API_KEY`. Automatically configures the DashScope API endpoint.
+*   `ollama`: Uses `OLLAMA_BASE_URL` to run inferences entirely locally (no cloud API key required).
+*   `groq`: Uses `GROQ_API_KEY` (or `OPENAI_COMPATIBLE_API_KEY`). Automatically configures Groq's OpenAI-compatible endpoint.
+*   `nvidia`: Uses `NVIDIA_API_KEY` (or `OPENAI_COMPATIBLE_API_KEY`). Automatically configures NVIDIA's OpenAI-compatible endpoint.
+*   `openai_compatible`: An escape hatch for any other provider (e.g., Together, OpenRouter). Requires setting both `OPENAI_COMPATIBLE_API_KEY` and `OPENAI_COMPATIBLE_BASE_URL`.
+
 * **`.env` is strictly private**. It contains your actual API keys and must NEVER be committed to version control or shared.
 * **`.env.example` is safe to share**. It acts as the template for valid keys.
 

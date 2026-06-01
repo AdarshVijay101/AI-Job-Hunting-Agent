@@ -75,9 +75,15 @@ REQUIREMENT FLAGS (boolean true/false):
 - domain_required: Does the JD explicitly require specific domain/industry experience?
 - clearance_required: Does the JD mention any security clearance?
 - explicit_clearance_required: Does the JD require active clearance as a hard requirement?
-- hard_disqualifier: Reserved ONLY for true hard gates: missing active security clearance, US citizenship/ITAR conflicts, work authorization conflicts, mandatory onsite with no remote/relocation, or missing mandatory license/certification/degree. DO NOT set true for years-of-experience gaps, missing preferred skills, or missing a single framework/tool if transferable skills exist.
+- hard_disqualifier: Reserved ONLY for true hard gates: missing active security clearance, US citizenship/ITAR conflicts, work authorization conflicts, mandatory onsite with no remote/relocation (subject to relocation rules below), or missing mandatory license/certification/degree. DO NOT set true for years-of-experience gaps, missing preferred skills, or missing a single framework/tool if transferable skills exist.
 - sponsorship_conflict: Does the JD require US citizenship, work authorization, or state "no sponsorship" and the resume indicates potential sponsorship need?
 - itar_conflict: Does the JD involve ITAR/export-controlled work requiring US person status?
+
+PROFILE METADATA & RELOCATION RULES:
+The candidate's resume may contain a "PROFILE METADATA" header. You must respect this when evaluating locations:
+- If Open to Relocation = "Yes" or Relocation Preference = "Anywhere in the United States", do NOT treat an onsite job in another state as a hard gate/location conflict.
+- If Relocation Preference is "Limited" (e.g., specific states), only flag location conflict if the job is outside allowed states.
+- If relocation is not mentioned, do NOT assume the candidate is unwilling to relocate. Mark location as uncertain, NOT a hard gate, unless the JD explicitly says local-only/no relocation.
 
 SKILL ANALYSIS (arrays of strings):
 - matched_required_skills: Skills from the JD "required" section that the candidate demonstrably has.
@@ -101,9 +107,11 @@ For every important requirement in the JD, include one object in the requirement
 
 - requirement_type: The CATEGORY of this requirement. Must be one of: "SKILL", "TOOL", "EXPERIENCE", "RESPONSIBILITY", "DOMAIN", "CLEARANCE", "LOCATION", "AUTHORIZATION", "EDUCATION", "CERTIFICATION", "OTHER". Do NOT use importance values (like PREFERRED, REQUIRED) here.
 - requirement_importance: The PRIORITY/IMPORTANCE level. Must be one of: "HARD_GATE", "REQUIRED", "RESPONSIBILITY", "PREFERRED". Do NOT use type values (like SKILL, TOOL) here.
+  **CRITICAL:** If the JD says "plus," "nice to have," "preferred," "bonus," or "desired," it MUST be classified as "PREFERRED". Missing PREFERRED requirements must NEVER trigger a hard_disqualifier.
 - requirement_text: The exact or closely paraphrased requirement from the JD.
 - matched: true if the candidate meets this requirement, false otherwise.
 - match_strength: One of "EXACT", "STRONG", "PARTIAL", "WEAK", "NONE".
+  **CRITICAL:** If a candidate lacks the exact PREFERRED requirement but has adjacent/related evidence (e.g. healthcare analytics instead of medical device software), give WEAK or PARTIAL credit, not NONE.
 - jd_evidence_quote: Direct quote from the JD stating this requirement (keep it short — ideally one sentence).
 - resume_evidence_quote: Direct quote from the resume proving the match (null if no evidence; keep it short — ideally one sentence).
 - explanation: Why this match strength was chosen.

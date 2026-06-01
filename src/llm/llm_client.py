@@ -24,9 +24,14 @@ def call_llm_raw(system_prompt: str, user_prompt: str, provider: str, model: str
     elif provider == "ollama":
         base_url = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434")
         return _call_ollama(model, system_prompt, user_prompt, base_url, temperature)
-    elif provider == "openai_compatible":
+    elif provider in ["openai_compatible", "groq", "nvidia"]:
         base_url = os.getenv("OPENAI_COMPATIBLE_BASE_URL")
-        api_key = os.getenv("OPENAI_COMPATIBLE_API_KEY")
+        api_key = os.getenv("OPENAI_COMPATIBLE_API_KEY") or os.getenv(f"{provider.upper()}_API_KEY")
+        if provider == "groq" and not base_url:
+            base_url = "https://api.groq.com/openai/v1"
+        if provider == "nvidia" and not base_url:
+            base_url = "https://integrate.api.nvidia.com/v1"
+            
         return _call_openai(model, system_prompt, user_prompt, max_tokens, temperature, base_url=base_url, api_key=api_key)
     else:
         raise ValueError(f"Unsupported LLM provider: '{provider}'")
