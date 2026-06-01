@@ -1,0 +1,559 @@
+"""
+OpenClaw Orchestrator
+Refactored to directly call Python functions instead of shelling out.
+"""
+
+import os
+import sys
+import json
+import csv
+import re
+from datetime import datetime, timezone
+from pydantic import ValidationError
+
+from src.db import get_supabase_client
+from src.contracts.job_evaluation_contract import (
+    LLMEvaluationResponse,
+    build_computed_evaluation,
+)
+from src.llm.llm_client import call_llm_raw
+from src.fetch.apify_client import fetch_jobs
+from src.pipeline.deduplicator import deduplicate
+from src.pipeline.inserter import insert_jobs
+from src.pipeline.pre_filter import run_prefilter
+
+ATS_PROOF_LAYER_ENABLED = os.getenv("ATS_PROOF_LAYER_ENABLED", "false").lower() == "true"
+
+def _build_stage_result(stage_name: str, status: str, input_count=0, output_count=0, error_count=0, started_at=None, errors=None):
+    if errors is None:
+        errors = []
+    if started_at is None:
+        started_at = datetime.now(timezone.utc).isoformat()
+    return {
+        "stage_name": stage_name,
+        "status": status,
+        "input_count": input_count,
+        "output_count": output_count,
+        "error_count": error_count,
+        "started_at": started_at,
+        "completed_at": datetime.now(timezone.utc).isoformat(),
+        "errors": errors
+    }
+
+
+# ─── LLM Helpers ────────────────────────────────────────────────────────
+def extract_json_object(raw_text: str) -> dict:
+    text = raw_text.strip()
+    if text.startswith("```json"):
+        text = text[7:]
+    elif text.startswith("```"):
+        text = text[3:]
+    if text.endswith("```"):
+        text = text[:-3]
+    text = text.strip()
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError:
+        pass
+    match = re.search(r"\{[\s\S]*\}", text)
+    if match:
+        return json.loads(match.group())
+    raise json.JSONDecodeError("No JSON object found in LLM output", text, 0)
+
+
+def build_system_prompt(resume_text: str) -> str:
+    return f"""You are an expert technical recruiter and hiring manager conducting a detailed JD-to-resume match evaluation.
+
+EVALUATION DIMENSIONS (score each 0-100 as an integer):
+1. tech_stack_score: How well the candidate's technical skills match the JD requirements.
+2. seniority_score: How well the candidate's experience level matches the JD's seniority expectations (years of experience, leadership, scope).
+3. domain_score: How well the candidate's industry/domain experience matches (0 if no domain context in JD).
+4. clearance_score: How well the candidate meets any security clearance requirements (0 if no clearance context).
+5. overall_fit_score: Your holistic assessment of overall fit.
+
+REQUIREMENT FLAGS (boolean true/false):
+- domain_required: Does the JD explicitly require specific domain/industry experience?
+- clearance_required: Does the JD mention any security clearance?
+- explicit_clearance_required: Does the JD require active clearance as a hard requirement?
+- hard_disqualifier: Reserved ONLY for true hard gates: missing active security clearance, US citizenship/ITAR conflicts, work authorization conflicts, mandatory onsite with no remote/relocation, or missing mandatory license/certification/degree. DO NOT set true for years-of-experience gaps, missing preferred skills, or missing a single framework/tool if transferable skills exist.
+- sponsorship_conflict: Does the JD require US citizenship, work authorization, or state "no sponsorship" and the resume indicates potential sponsorship need?
+- itar_conflict: Does the JD involve ITAR/export-controlled work requiring US person status?
+
+SKILL ANALYSIS (arrays of strings):
+- matched_required_skills: Skills from the JD "required" section that the candidate demonstrably has.
+- missing_required_skills: Skills from the JD "required" section that the candidate lacks or has no evidence of.
+- matched_preferred_skills: Skills from the JD "preferred/nice-to-have" section that the candidate has.
+- missing_preferred_skills: Skills from the JD "preferred/nice-to-have" section that the candidate lacks.
+- evidence_quotes: Direct quotes from the resume supporting key skill matches (max 5).
+
+REASONING:
+- reasoning: 2-4 sentence analysis of the candidate's fit, strengths, and gaps. Years-of-experience gaps should affect seniority_score, not automatically hard_disqualifier. Missing preferred skills should never set hard_disqualifier. Missing one tool/framework should not set hard_disqualifier when transferable skills exist.
+- risk_notes: Array of risk factors or concerns (empty array if none).
+- recommended_next_action: One of "Strong Apply", "Apply", "Apply with Caution", "Skip", "Hard Skip".
+- hard_disqualifier_reason: If hard_disqualifier is true, explain why. null if false.
+
+SELF-ASSESSMENT (for comparison only — final scores are computed by Python, not by you):
+- llm_claimed_ats_score: Your estimated overall ATS match score (0-100 as a number).
+- llm_claimed_bucket: Your classification: "qualified", "ambiguous", or "disqualified".
+
+REQUIREMENT-BY-REQUIREMENT PROOF (requirement_matches):
+For every important requirement in the JD, include one object in the requirement_matches array:
+
+- requirement_type: The CATEGORY of this requirement. Must be one of: "SKILL", "TOOL", "EXPERIENCE", "RESPONSIBILITY", "DOMAIN", "CLEARANCE", "LOCATION", "AUTHORIZATION", "EDUCATION", "CERTIFICATION", "OTHER". Do NOT use importance values (like PREFERRED, REQUIRED) here.
+- requirement_importance: The PRIORITY/IMPORTANCE level. Must be one of: "HARD_GATE", "REQUIRED", "RESPONSIBILITY", "PREFERRED". Do NOT use type values (like SKILL, TOOL) here.
+- requirement_text: The exact or closely paraphrased requirement from the JD.
+- matched: true if the candidate meets this requirement, false otherwise.
+- match_strength: One of "EXACT", "STRONG", "PARTIAL", "WEAK", "NONE".
+- jd_evidence_quote: Direct quote from the JD stating this requirement (keep it short — ideally one sentence).
+- resume_evidence_quote: Direct quote from the resume proving the match (null if no evidence; keep it short — ideally one sentence).
+- explanation: Why this match strength was chosen.
+- uncertainty_reason: If match is uncertain, explain why (null if confident).
+
+REQUIREMENT_MATCHES SIZE RULES:
+- Include at most 10 requirement_matches.
+- Prioritize HARD_GATE first, then REQUIRED, then RESPONSIBILITY, then PREFERRED.
+- Keep jd_evidence_quote and resume_evidence_quote short, ideally one sentence.
+- Do not include duplicate requirements.
+- If the JD has many similar requirements, merge them into one concise requirement.
+
+PROOF RULES:
+- No resume_evidence_quote means match_strength cannot be EXACT or STRONG.
+- Do not infer hidden domain requirements from company industry.
+- Domain experience matters only if explicitly required in the JD text.
+- Do not give full credit for keyword-only matches without project/work evidence.
+- Prefer work/project evidence over generic skill-list mentions.
+- Hard gates must be explicitly supported by JD quotes.
+- You provide structured evidence only. Python computes the final ATS score, decision, and per-requirement points.
+- Do NOT include score_awarded or max_score in your output. Python computes these fields.
+
+CRITICAL OUTPUT RULES:
+1. Output ONLY a single valid raw JSON object.
+2. Do NOT wrap in markdown code fences (no ```json).
+3. Do NOT include any text before or after the JSON.
+4. All scores must be integers 0-100.
+5. All boolean fields must be true or false (not strings).
+6. Do NOT add any fields not listed above. Extra fields will cause a validation error.
+7. The requirement_matches array must be included (can be empty if no requirements found).
+
+Candidate Resume:
+{resume_text}"""
+
+def build_user_prompt(job: dict) -> str:
+    return f"""Job Title: {job.get('job_title', 'Unknown')}
+Company: {job.get('company_name', 'Unknown')}
+Pre-filter Decision: {job.get('prefilter_decision', 'not_run')}
+Disqualifier Flags: {json.dumps(job.get('disqualifier_flags', []))}
+
+Job Description:
+{job.get('jd', 'No description available.')}"""
+
+
+# ─── Removed provider-specific LLM implementations ────────────────────────
+
+
+def is_quota_error(e: Exception) -> bool:
+    err_str = str(e).lower()
+    if any(kw in err_str for kw in ("quota", "billing", "rate limit", "overloaded")):
+        return True
+    try:
+        import openai
+        if isinstance(e, openai.RateLimitError):
+            return True
+        if hasattr(e, "status_code") and e.status_code in (402, 429, 529):
+            return True
+    except ImportError:
+        pass
+    try:
+        import anthropic
+        if isinstance(e, anthropic.RateLimitError):
+            return True
+        if hasattr(e, "status_code") and e.status_code in (402, 429, 529):
+            return True
+    except ImportError:
+        pass
+    return False
+
+
+def save_failed_evaluation(supabase, job_id, run_id, provider, model_name, raw_response, parse_status, parse_error):
+    now_iso = datetime.now(timezone.utc).isoformat()
+    supabase.table("job_evaluations").insert({
+        "job_id": job_id,
+        "agent_run_id": run_id,
+        "model_name": model_name,
+        "llm_output": {"raw_response": raw_response[:10000] if raw_response else None},
+        "reasoning_summary": f"Failed ({parse_status}): {str(parse_error)[:2000]}",
+        "is_latest": False,
+        "evaluated_at": now_iso,
+        "ats_score": 0,
+        "decision": "DISQUALIFIED",
+        "hard_gate_found": False,
+    }).execute()
+    supabase.table("jobs").update({"agent_status": "error"}).eq("id", job_id).execute()
+
+
+def save_valid_evaluation(supabase, job_id, run_id, provider, model_name, resume_id, raw_response, computed, parsed_json):
+    now_iso = datetime.now(timezone.utc).isoformat()
+    supabase.table("job_evaluations").update({"is_latest": False}).eq("job_id", job_id).execute()
+
+    disqualification_reasons = []
+    if computed.hard_disqualifier:
+        disqualification_reasons.append("HARD_DISQUALIFIER")
+    if computed.sponsorship_conflict:
+        disqualification_reasons.append("SPONSORSHIP_CONFLICT")
+    if computed.itar_conflict:
+        disqualification_reasons.append("ITAR_CONFLICT")
+    if computed.computed_ats_score < 55:
+        disqualification_reasons.append(f"LOW_ATS_SCORE({computed.computed_ats_score})")
+
+    eval_data = {
+        "job_id": job_id,
+        "resume_id": resume_id,
+        "agent_run_id": run_id,
+        "model_name": model_name,
+        "llm_output": parsed_json,
+        "ats_score": computed.computed_ats_score,
+        "decision": computed.final_bucket,
+        "confidence": computed.overall_fit_score,
+        "tech_stack_score": computed.tech_stack_score,
+        "seniority_score": computed.seniority_score,
+        "domain_score": computed.domain_score,
+        "clearance_score": computed.clearance_score,
+        "overall_fit_score": computed.overall_fit_score,
+        "matched_required_skills": computed.matched_required_skills,
+        "missing_required_skills": computed.missing_required_skills,
+        "matched_preferred_skills": computed.matched_preferred_skills,
+        "missing_preferred_skills": computed.missing_preferred_skills,
+        "hard_gate_found": computed.hard_disqualifier,
+        "hard_gate_phrase": computed.hard_disqualifier_reason,
+        "risk_flags": computed.risk_notes,
+        "disqualification_reasons": disqualification_reasons,
+        "reasoning_summary": computed.reasoning,
+        "recommendation": computed.recommended_next_action,
+        "top_strengths": computed.matched_required_skills[:5],
+        "top_gaps": computed.missing_required_skills[:5],
+        "is_latest": True,
+        "evaluated_at": now_iso,
+    }
+    eval_resp = supabase.table("job_evaluations").insert(eval_data).execute()
+    eval_id = eval_resp.data[0]["id"]
+
+    supabase.table("jobs").update({
+        "latest_ats_score": computed.computed_ats_score,
+        "final_bucket": computed.final_bucket,
+        "latest_evaluated_at": now_iso,
+        "agent_status": "evaluated",
+    }).eq("id", job_id).execute()
+
+    if ATS_PROOF_LAYER_ENABLED and computed.requirement_matches:
+        try:
+            proof_rows = []
+            for rm in computed.requirement_matches:
+                proof_rows.append({
+                    "evaluation_id": eval_id,
+                    "job_id": job_id,
+                    "resume_id": resume_id,
+                    "requirement_type": rm.requirement_type,
+                    "requirement_importance": rm.requirement_importance,
+                    "requirement_text": rm.requirement_text,
+                    "matched": rm.matched,
+                    "match_strength": rm.match_strength,
+                    "jd_evidence_quote": rm.jd_evidence_quote,
+                    "resume_evidence_quote": rm.resume_evidence_quote,
+                    "score_awarded": rm.score_awarded,
+                    "max_score": rm.max_score,
+                    "explanation": rm.explanation,
+                    "uncertainty_reason": rm.uncertainty_reason,
+                })
+            supabase.table("ats_requirement_matches").insert(proof_rows).execute()
+        except Exception as proof_err:
+            print(f"    [⚠] Proof row insert failed (non-fatal): {proof_err}")
+
+    return eval_id
+
+
+# ─── Stages ─────────────────────────────────────────────────────────────
+
+def run_fetch_stage(config: dict) -> tuple[dict, list]:
+    started_at = datetime.now(timezone.utc).isoformat()
+    try:
+        jobs = fetch_jobs()
+        return _build_stage_result("Fetch", "success", 0, len(jobs), 0, started_at), jobs
+    except Exception as e:
+        return _build_stage_result("Fetch", "failed", 0, 0, 1, started_at, [str(e)]), []
+
+
+def run_dedup_stage(config: dict, fetched_jobs: list) -> tuple[dict, list, list]:
+    started_at = datetime.now(timezone.utc).isoformat()
+    try:
+        new_jobs, duplicates = deduplicate(fetched_jobs)
+        return _build_stage_result("Dedup", "success", len(fetched_jobs), len(new_jobs), 0, started_at), new_jobs, duplicates
+    except Exception as e:
+        return _build_stage_result("Dedup", "failed", len(fetched_jobs), 0, 1, started_at, [str(e)]), [], []
+
+
+def run_insert_stage(config: dict, new_jobs: list) -> dict:
+    started_at = datetime.now(timezone.utc).isoformat()
+    try:
+        inserted, errors = insert_jobs(new_jobs)
+        status = "success" if errors == 0 else "warning"
+        return _build_stage_result("Insert", status, len(new_jobs), inserted, errors, started_at)
+    except Exception as e:
+        return _build_stage_result("Insert", "failed", len(new_jobs), 0, 1, started_at, [str(e)])
+
+
+def run_prefilter_stage(config: dict) -> dict:
+    started_at = datetime.now(timezone.utc).isoformat()
+    try:
+        counts = run_prefilter(reprocess=False)
+        return _build_stage_result("Prefilter", "success", 0, counts['pass'] + counts['ambiguous'] + counts['discard'], counts['error'], started_at, errors=[counts])
+    except Exception as e:
+        return _build_stage_result("Prefilter", "failed", 0, 0, 1, started_at, [str(e)])
+
+
+def run_evaluation_stage(config: dict) -> tuple[dict, dict]:
+    started_at = datetime.now(timezone.utc).isoformat()
+    supabase = get_supabase_client()
+
+    resume_resp = supabase.table("resume_versions").select("*").eq("is_active", True).limit(1).execute()
+    if not resume_resp.data:
+        return _build_stage_result("Evaluation", "failed", 0, 0, 1, started_at, ["No active resume found"]), {}
+    active_resume = resume_resp.data[0]
+
+    llm_config = config.get("llm", {})
+    max_jobs = llm_config.get("max_jobs_per_run", 5)
+    
+    # Read provider-neutral config
+    provider = os.getenv("LLM_PROVIDER", llm_config.get("provider", "openai")).lower()
+    model_name = os.getenv("LLM_MODEL", llm_config.get("model", "gpt-4o"))
+    max_tokens = int(os.getenv("LLM_MAX_TOKENS", os.getenv("ANTHROPIC_MAX_TOKENS", "12000")))
+    temperature = float(os.getenv("LLM_TEMPERATURE", "0"))
+    stop_on_quota_error = llm_config.get("stop_on_quota_error", False)
+
+    pending_jobs_resp = supabase.table("v_openclaw_pending_jobs").select("*").limit(max_jobs).execute()
+    pending_jobs = pending_jobs_resp.data
+
+    if not pending_jobs:
+        return _build_stage_result("Evaluation", "success", 0, 0, 0, started_at), {}
+
+    run_resp = supabase.table("openclaw_agent_runs").insert({
+        "run_type": "scheduled",
+        "model_name": model_name,
+        "resume_id": active_resume["id"],
+        "status": "started",
+        "input_count": len(pending_jobs),
+    }).execute()
+    run_id = run_resp.data[0]["id"]
+
+    stats = {"qualified": 0, "ambiguous": 0, "disqualified": 0, "error": 0, "evaluated": 0, "parse_failed": 0, "schema_failed": 0, "proof_rows_inserted": 0}
+    job_ids = [j["id"] for j in pending_jobs]
+    quota_exhausted = False
+    quota_error_message = ""
+    system_prompt = build_system_prompt(active_resume["resume_text"])
+
+    try:
+        supabase.table("jobs").update({"agent_status": "in_progress"}).in_("id", job_ids).execute()
+        batch_size = llm_config.get("batch_size", 5)
+
+        for i in range(0, len(pending_jobs), batch_size):
+            if quota_exhausted:
+                break
+            batch = pending_jobs[i : i + batch_size]
+            for job in batch:
+                job_id = job["id"]
+                raw_response = None
+                try:
+                    user_prompt = build_user_prompt(job)
+                    raw_response = call_llm_raw(
+                        system_prompt=system_prompt,
+                        user_prompt=user_prompt,
+                        provider=provider,
+                        model=model_name,
+                        max_tokens=max_tokens,
+                        temperature=temperature,
+                    )
+
+                    try:
+                        parsed_json = extract_json_object(raw_response)
+                    except (json.JSONDecodeError, ValueError) as e:
+                        save_failed_evaluation(supabase, job_id, run_id, provider, model_name, raw_response, "invalid_json", str(e))
+                        stats["parse_failed"] += 1
+                        stats["error"] += 1
+                        continue
+
+                    try:
+                        llm_resp = LLMEvaluationResponse.model_validate(parsed_json)
+                    except ValidationError as e:
+                        save_failed_evaluation(supabase, job_id, run_id, provider, model_name, raw_response, "schema_error", str(e))
+                        stats["schema_failed"] += 1
+                        stats["error"] += 1
+                        continue
+
+                    decision_mode = os.getenv("ATS_DECISION_MODE", "practical").lower()
+                    computed = build_computed_evaluation(llm_resp, mode=decision_mode)
+                    eval_id = save_valid_evaluation(supabase, job_id, run_id, provider, model_name, active_resume["id"], raw_response, computed, parsed_json)
+
+                    stats["evaluated"] += 1
+                    bucket_key = computed.final_bucket.lower()
+                    if bucket_key in stats:
+                        stats[bucket_key] += 1
+                        
+                    if ATS_PROOF_LAYER_ENABLED and computed.requirement_matches:
+                        stats["proof_rows_inserted"] += len(computed.requirement_matches)
+
+                except Exception as e:
+                    if stop_on_quota_error and is_quota_error(e):
+                        quota_exhausted = True
+                        quota_error_message = f"LLM provider quota limit reached after {stats['evaluated']} evaluations"
+                        break
+                    else:
+                        if raw_response:
+                            save_failed_evaluation(supabase, job_id, run_id, provider, model_name, raw_response, "llm_error", str(e))
+                        else:
+                            supabase.table("jobs").update({"agent_status": "error"}).eq("id", job_id).execute()
+                        stats["error"] += 1
+
+        if quota_exhausted:
+            supabase.table("jobs").update({"agent_status": "pending"}).in_("id", job_ids).eq("agent_status", "in_progress").execute()
+            supabase.table("openclaw_agent_runs").update({"status": "failed", "error_message": quota_error_message, "evaluated_count": stats["evaluated"], "completed_at": datetime.now(timezone.utc).isoformat()}).eq("id", run_id).execute()
+            return _build_stage_result("Evaluation", "warning", len(pending_jobs), stats["evaluated"], stats["error"], started_at, [quota_error_message]), stats
+        else:
+            supabase.table("openclaw_agent_runs").update({"status": "completed", "evaluated_count": stats["evaluated"], "qualified_count": stats["qualified"], "ambiguous_count": stats["ambiguous"], "disqualified_count": stats["disqualified"], "error_count": stats["error"], "completed_at": datetime.now(timezone.utc).isoformat()}).eq("id", run_id).execute()
+            status = "success" if stats["error"] == 0 else "warning"
+            return _build_stage_result("Evaluation", status, len(pending_jobs), stats["evaluated"], stats["error"], started_at), stats
+
+    except Exception as e:
+        supabase.table("jobs").update({"agent_status": "error"}).in_("id", job_ids).eq("agent_status", "in_progress").execute()
+        supabase.table("openclaw_agent_runs").update({"status": "failed", "error_message": str(e), "completed_at": datetime.now(timezone.utc).isoformat()}).eq("id", run_id).execute()
+        return _build_stage_result("Evaluation", "failed", len(pending_jobs), stats["evaluated"], stats["error"] + 1, started_at, [str(e)]), stats
+
+
+def run_verification_stage(config: dict) -> dict:
+    started_at = datetime.now(timezone.utc).isoformat()
+    supabase = get_supabase_client()
+    errors = []
+
+    try:
+        evals = supabase.table("job_evaluations").select("id, job_id, resume_id").eq("is_latest", True).order("evaluated_at", desc=True).limit(5).execute().data
+        for eval_row in evals:
+            proofs = supabase.table("ats_requirement_matches").select("id, job_id, resume_id").eq("evaluation_id", eval_row["id"]).execute().data
+            if not proofs:
+                errors.append(f"Valid eval {eval_row['id']} missing proof rows")
+            for p in proofs:
+                if p["job_id"] != eval_row["job_id"] or p["resume_id"] != eval_row["resume_id"]:
+                    errors.append(f"Proof row {p['id']} ID mismatch")
+
+        failed_evals = supabase.table("job_evaluations").select("id").like("reasoning_summary", "Failed%").order("evaluated_at", desc=True).limit(10).execute().data
+        for fe in failed_evals:
+            proofs = supabase.table("ats_requirement_matches").select("id").eq("evaluation_id", fe["id"]).execute().data
+            if proofs:
+                errors.append(f"Failed eval {fe['id']} has leaked proof rows")
+
+        status = "failed" if errors else "success"
+        return _build_stage_result("Verification", status, 0, 0, len(errors), started_at, errors)
+    except Exception as e:
+        return _build_stage_result("Verification", "failed", 0, 0, 1, started_at, [str(e)])
+
+
+def run_notification_stage(config: dict, stats: dict, csv_path: str = None) -> dict:
+    started_at = datetime.now(timezone.utc).isoformat()
+    try:
+        msg = (
+            f"OpenClaw run complete.\n"
+            f"Evaluated: {stats.get('evaluated', 0)}\n"
+            f"Errors: {stats.get('error', 0)}\n"
+        )
+        if csv_path:
+            msg += f"\nCSV Export Path: {csv_path}\n"
+
+        supabase = get_supabase_client()
+        top_jobs = supabase.table("v_openclaw_ranked_jobs").select("company_name, job_title, ats_score, listing_link").eq("decision", "QUALIFIED").order("ats_score", desc=True).limit(5).execute().data
+        if top_jobs:
+            msg += "\nTop 5 Qualified Jobs:\n"
+            for tj in top_jobs:
+                msg += f"- {tj.get('company_name')} | {tj.get('job_title')} | Score: {tj.get('ats_score')}\n"
+        
+        print("\n=== Notification Summary ===")
+        print(msg)
+        print("============================")
+        return _build_stage_result("Notification", "success", 0, 0, 0, started_at)
+    except Exception as e:
+        return _build_stage_result("Notification", "failed", 0, 0, 1, started_at, [str(e)])
+
+
+def run_full_cycle(config: dict) -> dict:
+    print("=== Starting OpenClaw Orchestrator ===")
+    if not os.getenv("SUPABASE_URL") or not os.getenv("SUPABASE_SERVICE_ROLE_KEY"):
+        raise ValueError("Error: SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY not set in .env.")
+
+    results = {}
+    
+    print("\n[1] Fetching jobs...")
+    fetch_res, fetched_jobs = run_fetch_stage(config)
+    results["fetch"] = fetch_res
+    if fetch_res["status"] == "failed":
+        print(f"Fetch failed: {fetch_res['errors']}")
+        return results
+    
+    print("\n[2] Deduplicating...")
+    dedup_res, new_jobs, duplicates = run_dedup_stage(config, fetched_jobs)
+    results["dedup"] = dedup_res
+    
+    print("\n[3] Inserting jobs...")
+    insert_res = run_insert_stage(config, new_jobs)
+    results["insert"] = insert_res
+    
+    print("\n[4] Prefiltering...")
+    prefilter_res = run_prefilter_stage(config)
+    results["prefilter"] = prefilter_res
+    
+    print("\n[5] Evaluating...")
+    eval_res, stats = run_evaluation_stage(config)
+    results["evaluation"] = eval_res
+    
+    print("\n[6] Verifying proof...")
+    ver_res = run_verification_stage(config)
+    results["verification"] = ver_res
+    if ver_res["status"] == "failed":
+        print(f"  [!] Verification warnings: {ver_res['errors']}")
+        
+    print("\n[7] Exporting/notifying...")
+    export_config = config.get("exports", {})
+    csv_path = None
+    if export_config.get("enabled", True):
+        out_dir = export_config.get("output_dir", "outputs")
+        out_path = os.path.join(os.path.dirname(__file__), "..", "..", out_dir)
+        os.makedirs(out_path, exist_ok=True)
+        supabase = get_supabase_client()
+        ranked_jobs = supabase.table("v_openclaw_ranked_jobs").select("*").execute().data
+        if ranked_jobs:
+            csv_path = os.path.join(out_path, f"openclaw_export_{datetime.now().strftime('%Y%m%d_%H%M%S')}.csv")
+            with open(csv_path, "w", newline="", encoding="utf-8") as f:
+                writer = csv.DictWriter(f, fieldnames=ranked_jobs[0].keys())
+                writer.writeheader()
+                for rj in ranked_jobs:
+                    row = {k: json.dumps(v) if isinstance(v, (list, dict)) else v for k, v in rj.items()}
+                    writer.writerow(row)
+            print(f"  CSV exported to {csv_path}")
+            
+    notif_res = run_notification_stage(config, stats, csv_path)
+    results["notification"] = notif_res
+    
+    # 6. Add OpenClaw orchestration summary
+    counts = prefilter_res.get("errors", [{}])[0] if prefilter_res.get("errors") else {}
+    if not isinstance(counts, dict):
+        counts = {"pass": 0, "ambiguous": 0, "discard": 0}
+
+    print("\n=== OpenClaw Orchestration Summary ===")
+    print(f"Fetched              : {fetch_res['output_count']}")
+    print(f"Duplicates           : {dedup_res['input_count'] - dedup_res['output_count']}")
+    print(f"Inserted             : {insert_res['output_count']}")
+    print(f"Prefilter pass       : {counts.get('pass', 0)}")
+    print(f"Prefilter ambiguous  : {counts.get('ambiguous', 0)}")
+    print(f"Prefilter discarded  : {counts.get('discard', 0)}")
+    print(f"Evaluated            : {stats.get('evaluated', 0)}")
+    print(f"Proof rows inserted  : {stats.get('proof_rows_inserted', 0)}")
+    print(f"Parse failures       : {stats.get('parse_failed', 0)}")
+    print(f"Schema failures      : {stats.get('schema_failed', 0)}")
+    print(f"Provider errors      : {stats.get('error', 0) - stats.get('parse_failed', 0) - stats.get('schema_failed', 0)}")
+    
+    return results

@@ -1,0 +1,6 @@
+job_id,resume_id,human_decision,notes
+fa4634e8-b003-4951-9376-022140e927e5,,QUALIFIED,Testing false negative
+d40f93c4-5c35-4e2e-b192-f9c9e01f1be1,,DISQUALIFIED,Testing true negative
+77f6dfd7-2ff4-4f5e-9f0a-035dbb23c613,,DISQUALIFIED,Testing true negative
+e93ffd05-79e7-4ac6-b63d-860b4ab1d8d1,,DISQUALIFIED,Testing true negative
+b56aa59e-32a1-41ce-a98d-cad42e8386da,,AMBIGUOUS,Testing false negative

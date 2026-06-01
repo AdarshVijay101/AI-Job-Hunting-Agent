@@ -130,6 +130,10 @@ celerybeat.pid
 
 # Environments
 .env
+.env.*
+!.env.example
+local_resume.txt
+outputs/
 .venv
 env/
 venv/
@@ -180,6 +184,18 @@ cython_debug/
 #  refer to https://docs.cursor.com/context/ignore-files
 .cursorignore
 .cursorindexingignore
+logs/
+outputs/
+__pycache__/
+.pytest_cache/
+
+.venv_wsl/
+outputs/
+logs/
+__pycache__/
+.pytest_cache/
+*.pyc
+archived_local_only/
 
 # Next.js (dashboard/)
 node_modules/
