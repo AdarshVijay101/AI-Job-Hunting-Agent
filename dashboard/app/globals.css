@@ -1,0 +1,12 @@
+@import "tailwindcss";
+
+/* Dark-only — no light mode toggle */
+body {
+  @apply bg-zinc-950 text-zinc-100;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Thin scrollbar */
+::-webkit-scrollbar        { width: 6px; height: 6px; }
+::-webkit-scrollbar-thumb  { @apply bg-zinc-700 rounded-full; }
+::-webkit-scrollbar-thumb:hover { @apply bg-zinc-600; }

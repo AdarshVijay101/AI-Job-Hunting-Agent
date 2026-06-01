@@ -1,0 +1,278 @@
+'use client'
+
+import { useState, useMemo } from 'react'
+import { ChevronUp, ChevronDown, ChevronsUpDown } from 'lucide-react'
+import { SlidePanel } from '@/components/ui/SlidePanel'
+import { Badge } from '@/components/ui/Badge'
+import { EmptyState } from '@/components/ui/EmptyState'
+import {
+  filterAllJobs, sortAllJobs,
+  type AllJob, type AllJobFilters, type AllJobSortColumn, type AllJobSortDir,
+} from '@/lib/utils/jobs'
+import { formatScore, formatDate } from '@/lib/utils/transforms'
+
+interface Props {
+  jobs: AllJob[]
+  sources: string[]
+}
+
+const COLUMNS: { key: AllJobSortColumn | null; label: string }[] = [
+  { key: 'company_name',       label: 'Company' },
+  { key: 'job_title',          label: 'Role' },
+  { key: null,                 label: 'Location' },
+  { key: 'source',             label: 'Source' },
+  { key: 'prefilter_decision', label: 'Pre-filter' },
+  { key: 'agent_status',       label: 'Agent' },
+  { key: 'final_bucket',       label: 'Bucket' },
+  { key: 'latest_ats_score',   label: 'Score' },
+  { key: 'date_added',        label: 'Added' },
+]
+
+function SortIcon({ column, sortCol, sortDir }: { column: AllJobSortColumn | null; sortCol: AllJobSortColumn; sortDir: AllJobSortDir }) {
+  if (!column) return null
+  if (column !== sortCol) return <ChevronsUpDown size={12} className="text-zinc-600" />
+  return sortDir === 'asc'
+    ? <ChevronUp size={12} className="text-indigo-400" />
+    : <ChevronDown size={12} className="text-indigo-400" />
+}
+
+const PREFILTER_OPTIONS   = ['pass', 'ambiguous', 'discard', 'not_run', 'error']
+const AGENT_STATUS_OPTIONS = ['pending', 'in_progress', 'evaluated', 'skipped', 'not_ready', 'error']
+const BUCKET_OPTIONS      = ['QUALIFIED', 'AMBIGUOUS', 'DISQUALIFIED']
+
+function ReasonList({ label, items }: { label: string; items: { reason_code: string; reason_text: string }[] | null }) {
+  if (!items || items.length === 0) return null
+  return (
+    <div>
+      <p className="mb-1 text-xs font-medium uppercase tracking-wider text-zinc-500">{label}</p>
+      <ul className="space-y-1">
+        {items.map((r, i) => (
+          <li key={i} className="text-xs text-zinc-300">
+            <span className="font-mono text-zinc-500">{r.reason_code}</span>
+            {r.reason_text && <span className="text-zinc-400"> — {r.reason_text}</span>}
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}
+
+function JobDetail({ job }: { job: AllJob }) {
+  return (
+    <div className="space-y-5">
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <p className="text-xs text-zinc-500">{job.company_name}</p>
+          <p className="text-sm font-medium text-zinc-100">{job.job_title}</p>
+          <p className="mt-0.5 text-xs text-zinc-500">{job.location}</p>
+        </div>
+        {job.listing_link && (
+          <a
+            href={job.listing_link}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="flex-shrink-0 rounded bg-indigo-600 px-2.5 py-1 text-xs font-medium text-white hover:bg-indigo-500 transition-colors"
+          >
+            Apply ↗
+          </a>
+        )}
+      </div>
+
+      <div className="flex flex-wrap gap-2">
+        <Badge value={job.prefilter_decision} />
+        <Badge value={job.agent_status} />
+        {job.final_bucket && <Badge value={job.final_bucket} />}
+      </div>
+
+      <div className="grid grid-cols-2 gap-3 text-xs">
+        <div>
+          <p className="text-zinc-500">Source</p>
+          <p className="text-zinc-200">{job.source}</p>
+        </div>
+        <div>
+          <p className="text-zinc-500">Added</p>
+          <p className="text-zinc-200">{formatDate(job.date_added)}</p>
+        </div>
+        {job.latest_ats_score != null && (
+          <div>
+            <p className="text-zinc-500">ATS Score</p>
+            <p className="text-zinc-200 tabular-nums">{formatScore(job.latest_ats_score)}</p>
+          </div>
+        )}
+      </div>
+
+      <ReasonList label="Pre-filter Reasons"   items={job.prefilter_reasons} />
+      <ReasonList label="Disqualifier Flags"   items={job.disqualifier_flags} />
+
+      {job.jd && (
+        <div>
+          <p className="mb-2 text-xs font-medium uppercase tracking-wider text-zinc-500">Job Description</p>
+          <pre className="whitespace-pre-wrap text-xs leading-relaxed text-zinc-400">{job.jd}</pre>
+        </div>
+      )}
+    </div>
+  )
+}
+
+export function JobsTable({ jobs, sources }: Props) {
+  const [filters, setFilters]   = useState<AllJobFilters>({})
+  const [selected, setSelected] = useState<AllJob | null>(null)
+  const [sortCol, setSortCol]   = useState<AllJobSortColumn>('date_added')
+  const [sortDir, setSortDir]   = useState<AllJobSortDir>('desc')
+
+  const filtered = useMemo(() => {
+    const f = filterAllJobs(jobs, filters)
+    return sortAllJobs(f, sortCol, sortDir)
+  }, [jobs, filters, sortCol, sortDir])
+
+  function handleSort(col: AllJobSortColumn | null) {
+    if (!col) return
+    if (col === sortCol) setSortDir(d => d === 'asc' ? 'desc' : 'asc')
+    else { setSortCol(col); setSortDir('desc') }
+  }
+
+  const hasFilters = Object.values(filters).some(v => !!v)
+
+  return (
+    <>
+      {/* Filter toolbar — ordered to match column order: Company/Role, Source, Pre-filter, Agent, Bucket, Added */}
+      <div className="mb-4 flex flex-wrap items-center gap-2">
+        <input
+          type="text"
+          placeholder="Company / Role…"
+          value={filters.company ?? ''}
+          onChange={e => setFilters(f => ({ ...f, company: e.target.value }))}
+          className="h-7 rounded border border-zinc-700 bg-zinc-800 px-2 text-xs text-zinc-200 placeholder-zinc-600 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+        />
+
+        <select
+          value={filters.source ?? ''}
+          onChange={e => setFilters(f => ({ ...f, source: e.target.value }))}
+          className="h-7 rounded border border-zinc-700 bg-zinc-800 px-2 text-xs text-zinc-200 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+        >
+          <option value="">All sources</option>
+          {sources.map(s => <option key={s} value={s}>{s}</option>)}
+        </select>
+
+        <select
+          value={filters.prefilterDecision ?? ''}
+          onChange={e => setFilters(f => ({ ...f, prefilterDecision: e.target.value }))}
+          className="h-7 rounded border border-zinc-700 bg-zinc-800 px-2 text-xs text-zinc-200 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+        >
+          <option value="">All pre-filter</option>
+          {PREFILTER_OPTIONS.map(v => <option key={v} value={v}>{v}</option>)}
+        </select>
+
+        <select
+          value={filters.agentStatus ?? ''}
+          onChange={e => setFilters(f => ({ ...f, agentStatus: e.target.value }))}
+          className="h-7 rounded border border-zinc-700 bg-zinc-800 px-2 text-xs text-zinc-200 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+        >
+          <option value="">All agent status</option>
+          {AGENT_STATUS_OPTIONS.map(v => <option key={v} value={v}>{v}</option>)}
+        </select>
+
+        <select
+          value={filters.finalBucket ?? ''}
+          onChange={e => setFilters(f => ({ ...f, finalBucket: e.target.value }))}
+          className="h-7 rounded border border-zinc-700 bg-zinc-800 px-2 text-xs text-zinc-200 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+        >
+          <option value="">All buckets</option>
+          {BUCKET_OPTIONS.map(v => <option key={v} value={v}>{v}</option>)}
+        </select>
+
+        <input
+          type="date"
+          value={filters.dateFrom ?? ''}
+          onChange={e => setFilters(f => ({ ...f, dateFrom: e.target.value }))}
+          className="h-7 rounded border border-zinc-700 bg-zinc-800 px-2 text-xs text-zinc-200 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+        />
+        <span className="text-xs text-zinc-500">to</span>
+        <input
+          type="date"
+          value={filters.dateTo ?? ''}
+          onChange={e => setFilters(f => ({ ...f, dateTo: e.target.value }))}
+          className="h-7 rounded border border-zinc-700 bg-zinc-800 px-2 text-xs text-zinc-200 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+        />
+
+        {hasFilters && (
+          <button
+            onClick={() => setFilters({})}
+            className="h-7 rounded border border-zinc-700 bg-zinc-800 px-2 text-xs text-zinc-400 hover:text-zinc-100 transition-colors"
+          >
+            Clear
+          </button>
+        )}
+
+        <span className="ml-auto text-xs text-zinc-500">{filtered.length} job{filtered.length !== 1 ? 's' : ''}</span>
+      </div>
+
+      {/* Table */}
+      {filtered.length === 0 ? (
+        <EmptyState title={hasFilters ? 'No jobs match these filters' : 'No jobs in the pipeline yet'} />
+      ) : (
+        <div className="rounded-lg border border-zinc-800 bg-zinc-900/50 overflow-hidden">
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="border-b border-zinc-800">
+                {COLUMNS.map(col => (
+                  <th
+                    key={col.label}
+                    onClick={() => handleSort(col.key)}
+                    className={`px-4 py-2.5 text-left text-xs font-medium uppercase tracking-wider text-zinc-500 select-none ${col.key ? 'cursor-pointer hover:text-zinc-300' : ''}`}
+                  >
+                    <span className="inline-flex items-center gap-1">
+                      {col.label}
+                      <SortIcon column={col.key} sortCol={sortCol} sortDir={sortDir} />
+                    </span>
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {filtered.map(job => (
+                <tr
+                  key={job.id}
+                  onClick={() => setSelected(job)}
+                  className="cursor-pointer border-b border-zinc-800/50 last:border-0 hover:bg-zinc-800/30 transition-colors"
+                >
+                  <td className="px-4 py-3 text-xs text-zinc-300">{job.company_name ?? '—'}</td>
+                  <td className="px-4 py-3 text-xs font-medium max-w-[180px] truncate">
+                    {job.listing_link ? (
+                      <a
+                        href={job.listing_link}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={e => e.stopPropagation()}
+                        className="text-indigo-400 hover:text-indigo-300 hover:underline transition-colors"
+                      >
+                        {job.job_title ?? '—'}
+                      </a>
+                    ) : (
+                      <span className="text-zinc-100">{job.job_title ?? '—'}</span>
+                    )}
+                  </td>
+                  <td className="px-4 py-3 text-xs text-zinc-400">{job.location ?? '—'}</td>
+                  <td className="px-4 py-3 text-xs text-zinc-400">{job.source}</td>
+                  <td className="px-4 py-3"><Badge value={job.prefilter_decision} /></td>
+                  <td className="px-4 py-3"><Badge value={job.agent_status} /></td>
+                  <td className="px-4 py-3">{job.final_bucket ? <Badge value={job.final_bucket} /> : <span className="text-xs text-zinc-600">—</span>}</td>
+                  <td className="px-4 py-3 text-xs tabular-nums text-zinc-400">{formatScore(job.latest_ats_score)}</td>
+                  <td className="px-4 py-3 text-xs text-zinc-400">{formatDate(job.date_added)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      <SlidePanel
+        open={!!selected}
+        onClose={() => setSelected(null)}
+        title={selected ? `${selected.job_title ?? 'Job'} — ${selected.company_name ?? ''}` : ''}
+      >
+        {selected && <JobDetail job={selected} />}
+      </SlidePanel>
+    </>
+  )
+}

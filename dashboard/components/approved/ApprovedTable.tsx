@@ -1,0 +1,296 @@
+'use client'
+
+import { useState, useMemo } from 'react'
+import { ExternalLink, ChevronUp, ChevronDown, ChevronsUpDown } from 'lucide-react'
+import { SlidePanel } from '@/components/ui/SlidePanel'
+import { Badge } from '@/components/ui/Badge'
+import { EmptyState } from '@/components/ui/EmptyState'
+import {
+  filterApprovedJobs, sortApprovedJobs,
+  type ApprovedJob, type ApprovedFilters, type SortColumn, type SortDir,
+} from '@/lib/utils/approved'
+import { formatScore, formatDate } from '@/lib/utils/transforms'
+
+interface Props {
+  jobs: ApprovedJob[]
+  sources: string[]
+}
+
+function ScoreBar({ label, value }: { label: string; value: number | null }) {
+  const v = value ?? 0
+  return (
+    <div>
+      <div className="mb-1 flex justify-between text-xs">
+        <span className="text-zinc-400">{label}</span>
+        <span className="tabular-nums text-zinc-300">{formatScore(value)}</span>
+      </div>
+      <div className="h-1.5 rounded-full bg-zinc-800">
+        <div
+          className="h-1.5 rounded-full bg-indigo-500"
+          style={{ width: `${v}%` }}
+        />
+      </div>
+    </div>
+  )
+}
+
+function StringList({ items, emptyText }: { items: string[] | null; emptyText: string }) {
+  if (!items || items.length === 0) return <p className="text-xs text-zinc-500">{emptyText}</p>
+  return (
+    <ul className="space-y-1">
+      {items.map((item, i) => (
+        <li key={i} className="text-xs text-zinc-300">• {item}</li>
+      ))}
+    </ul>
+  )
+}
+
+function JobDetail({ job }: { job: ApprovedJob }) {
+  return (
+    <div className="space-y-5">
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <p className="text-xs text-zinc-500">{job.company_name}</p>
+          <p className="text-sm font-medium text-zinc-100">{job.job_title}</p>
+          <p className="mt-0.5 text-xs text-zinc-500">{job.location}</p>
+        </div>
+        <div className="flex items-center gap-2">
+          <Badge value={job.decision} />
+          {job.listing_link && (
+            <a
+              href={job.listing_link}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="flex items-center gap-1 rounded bg-indigo-600 px-2.5 py-1 text-xs font-medium text-white hover:bg-indigo-500 transition-colors"
+            >
+              Apply <ExternalLink size={11} />
+            </a>
+          )}
+        </div>
+      </div>
+
+      <div>
+        <p className="mb-1 text-xs font-medium uppercase tracking-wider text-zinc-500">ATS Score</p>
+        <p className="text-2xl font-semibold tabular-nums text-zinc-100">{formatScore(job.ats_score)}</p>
+      </div>
+
+      <div>
+        <p className="mb-3 text-xs font-medium uppercase tracking-wider text-zinc-500">Dimension Scores</p>
+        <div className="space-y-2.5">
+          <ScoreBar label="Tech Stack"   value={job.tech_stack_score} />
+          <ScoreBar label="Seniority"    value={job.seniority_score} />
+          <ScoreBar label="Domain"       value={job.domain_score} />
+          <ScoreBar label="Clearance"    value={job.clearance_score} />
+          <ScoreBar label="Overall Fit"  value={job.overall_fit_score} />
+        </div>
+      </div>
+
+      {job.reasoning_summary && (
+        <div>
+          <p className="mb-1 text-xs font-medium uppercase tracking-wider text-zinc-500">Reasoning</p>
+          <p className="text-xs leading-relaxed text-zinc-300">{job.reasoning_summary}</p>
+        </div>
+      )}
+
+      <div>
+        <p className="mb-2 text-xs font-medium uppercase tracking-wider text-zinc-500">Top Strengths</p>
+        <StringList items={job.top_strengths} emptyText="None recorded" />
+      </div>
+
+      <div>
+        <p className="mb-2 text-xs font-medium uppercase tracking-wider text-zinc-500">Top Gaps</p>
+        <StringList items={job.top_gaps} emptyText="None recorded" />
+      </div>
+
+      {job.missing_required_skills && job.missing_required_skills.length > 0 && (
+        <div>
+          <p className="mb-2 text-xs font-medium uppercase tracking-wider text-zinc-500">Missing Required Skills</p>
+          <StringList items={job.missing_required_skills} emptyText="" />
+        </div>
+      )}
+
+      {job.risk_flags && job.risk_flags.length > 0 && (
+        <div>
+          <p className="mb-2 text-xs font-medium uppercase tracking-wider text-zinc-500">Risk Flags</p>
+          <StringList items={job.risk_flags} emptyText="" />
+        </div>
+      )}
+
+      {job.hard_gate_found && (
+        <div className="rounded border border-red-800 bg-red-950/50 px-3 py-2 text-xs text-red-400">
+          Hard disqualifier detected
+        </div>
+      )}
+
+      {job.jd && (
+        <div>
+          <p className="mb-2 text-xs font-medium uppercase tracking-wider text-zinc-500">Job Description</p>
+          <pre className="whitespace-pre-wrap text-xs leading-relaxed text-zinc-400">{job.jd}</pre>
+        </div>
+      )}
+    </div>
+  )
+}
+
+const COLUMNS: { key: SortColumn | null; label: string }[] = [
+  { key: 'company_name', label: 'Company' },
+  { key: 'job_title',    label: 'Role' },
+  { key: null,           label: 'Location' },
+  { key: null,           label: 'Source' },
+  { key: 'ats_score',    label: 'Score' },
+  { key: 'decision',     label: 'Decision' },
+  { key: 'evaluated_at', label: 'Evaluated' },
+]
+
+function SortIcon({ column, sortCol, sortDir }: { column: SortColumn | null; sortCol: SortColumn; sortDir: SortDir }) {
+  if (!column) return null
+  if (column !== sortCol) return <ChevronsUpDown size={12} className="text-zinc-600" />
+  return sortDir === 'asc'
+    ? <ChevronUp size={12} className="text-indigo-400" />
+    : <ChevronDown size={12} className="text-indigo-400" />
+}
+
+export function ApprovedTable({ jobs, sources }: Props) {
+  const [filters, setFilters] = useState<ApprovedFilters>({})
+  const [selected, setSelected] = useState<ApprovedJob | null>(null)
+  const [sortCol, setSortCol]   = useState<SortColumn>('ats_score')
+  const [sortDir, setSortDir]   = useState<SortDir>('desc')
+
+  const filtered = useMemo(() => {
+    const f = filterApprovedJobs(jobs, filters)
+    return sortApprovedJobs(f, sortCol, sortDir)
+  }, [jobs, filters, sortCol, sortDir])
+
+  function handleSort(col: SortColumn | null) {
+    if (!col) return
+    if (col === sortCol) setSortDir(d => d === 'asc' ? 'desc' : 'asc')
+    else { setSortCol(col); setSortDir('desc') }
+  }
+
+  const hasFilters = !!(filters.search || filters.source || filters.decision || filters.dateFrom || filters.dateTo)
+
+  return (
+    <>
+      {/* Filter toolbar — ordered to match column order: Company/Role, Source, Decision, Evaluated */}
+      <div className="mb-4 flex flex-wrap items-center gap-2">
+        <input
+          type="text"
+          placeholder="Company / Role…"
+          value={filters.search ?? ''}
+          onChange={e => setFilters(f => ({ ...f, search: e.target.value }))}
+          className="h-7 rounded border border-zinc-700 bg-zinc-800 px-2 text-xs text-zinc-200 placeholder-zinc-600 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+        />
+
+        <select
+          value={filters.source ?? ''}
+          onChange={e => setFilters(f => ({ ...f, source: e.target.value }))}
+          className="h-7 rounded border border-zinc-700 bg-zinc-800 px-2 text-xs text-zinc-200 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+        >
+          <option value="">All sources</option>
+          {sources.map(s => <option key={s} value={s}>{s}</option>)}
+        </select>
+
+        <select
+          value={filters.decision ?? ''}
+          onChange={e => setFilters(f => ({ ...f, decision: e.target.value }))}
+          className="h-7 rounded border border-zinc-700 bg-zinc-800 px-2 text-xs text-zinc-200 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+        >
+          <option value="">All decisions</option>
+          <option value="QUALIFIED">Qualified</option>
+          <option value="AMBIGUOUS">Ambiguous</option>
+          <option value="DISQUALIFIED">Disqualified</option>
+        </select>
+
+        <input
+          type="date"
+          value={filters.dateFrom ?? ''}
+          onChange={e => setFilters(f => ({ ...f, dateFrom: e.target.value }))}
+          className="h-7 rounded border border-zinc-700 bg-zinc-800 px-2 text-xs text-zinc-200 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+        />
+        <span className="text-xs text-zinc-500">to</span>
+        <input
+          type="date"
+          value={filters.dateTo ?? ''}
+          onChange={e => setFilters(f => ({ ...f, dateTo: e.target.value }))}
+          className="h-7 rounded border border-zinc-700 bg-zinc-800 px-2 text-xs text-zinc-200 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+        />
+
+        {hasFilters && (
+          <button
+            onClick={() => setFilters({})}
+            className="h-7 rounded border border-zinc-700 bg-zinc-800 px-2 text-xs text-zinc-400 hover:text-zinc-100 transition-colors"
+          >
+            Clear
+          </button>
+        )}
+
+        <span className="ml-auto text-xs text-zinc-500">{filtered.length} job{filtered.length !== 1 ? 's' : ''}</span>
+      </div>
+
+      {/* Table */}
+      {filtered.length === 0 ? (
+        <EmptyState title={hasFilters ? 'No jobs match these filters' : 'No approved jobs yet'} />
+      ) : (
+        <div className="rounded-lg border border-zinc-800 bg-zinc-900/50 overflow-hidden">
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="border-b border-zinc-800">
+                {COLUMNS.map(col => (
+                  <th
+                    key={col.label}
+                    onClick={() => handleSort(col.key)}
+                    className={`px-4 py-2.5 text-left text-xs font-medium uppercase tracking-wider text-zinc-500 select-none ${col.key ? 'cursor-pointer hover:text-zinc-300' : ''}`}
+                  >
+                    <span className="inline-flex items-center gap-1">
+                      {col.label}
+                      <SortIcon column={col.key} sortCol={sortCol} sortDir={sortDir} />
+                    </span>
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {filtered.map(job => (
+                <tr
+                  key={job.job_id}
+                  onClick={() => setSelected(job)}
+                  className="cursor-pointer border-b border-zinc-800/50 last:border-0 hover:bg-zinc-800/30 transition-colors"
+                >
+                  <td className="px-4 py-3 text-xs text-zinc-300">{job.company_name ?? '—'}</td>
+                  <td className="px-4 py-3 text-xs font-medium max-w-[200px] truncate">
+                    {job.listing_link ? (
+                      <a
+                        href={job.listing_link}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={e => e.stopPropagation()}
+                        className="text-indigo-400 hover:text-indigo-300 hover:underline transition-colors"
+                      >
+                        {job.job_title ?? '—'}
+                      </a>
+                    ) : (
+                      <span className="text-zinc-100">{job.job_title ?? '—'}</span>
+                    )}
+                  </td>
+                  <td className="px-4 py-3 text-xs text-zinc-400">{job.location ?? '—'}</td>
+                  <td className="px-4 py-3 text-xs text-zinc-400">{job.source}</td>
+                  <td className="px-4 py-3 text-xs tabular-nums text-zinc-200">{formatScore(job.ats_score)}</td>
+                  <td className="px-4 py-3"><Badge value={job.decision} /></td>
+                  <td className="px-4 py-3 text-xs text-zinc-400">{formatDate(job.evaluated_at)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      <SlidePanel
+        open={!!selected}
+        onClose={() => setSelected(null)}
+        title={selected ? `${selected.job_title ?? 'Job'} — ${selected.company_name ?? ''}` : ''}
+      >
+        {selected && <JobDetail job={selected} />}
+      </SlidePanel>
+    </>
+  )
+}
