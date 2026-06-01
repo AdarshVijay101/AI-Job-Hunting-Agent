@@ -36,13 +36,14 @@ export interface ApprovedFilters {
   search?: string
   source?: string
   decision?: string
-  dateFrom?: string
-  dateTo?: string
+  evaluatedFrom?: string
+  evaluatedTo?: string
+  postedFrom?: string
+  postedTo?: string
 }
 
 export function filterApprovedJobs(jobs: ApprovedJob[], filters: ApprovedFilters): ApprovedJob[] {
-  const { search, source, decision, dateFrom, dateTo } = filters
-  const hasDate = !!(dateFrom || dateTo)
+  const { search, source, decision, evaluatedFrom, evaluatedTo, postedFrom, postedTo } = filters
   const q = search?.toLowerCase()
 
   return jobs.filter(job => {
@@ -53,18 +54,25 @@ export function filterApprovedJobs(jobs: ApprovedJob[], filters: ApprovedFilters
     if (source   && source   !== job.source)   return false
     if (decision && decision !== job.decision) return false
 
-    if (hasDate) {
+    if (evaluatedFrom || evaluatedTo) {
       if (!job.evaluated_at) return false
       const ts = job.evaluated_at.slice(0, 10)
-      if (dateFrom && ts < dateFrom) return false
-      if (dateTo   && ts > dateTo)   return false
+      if (evaluatedFrom && ts < evaluatedFrom) return false
+      if (evaluatedTo   && ts > evaluatedTo)   return false
+    }
+
+    if (postedFrom || postedTo) {
+      if (!job.posted_at) return false
+      const ts = job.posted_at.slice(0, 10)
+      if (postedFrom && ts < postedFrom) return false
+      if (postedTo   && ts > postedTo)   return false
     }
 
     return true
   })
 }
 
-export type SortColumn = 'company_name' | 'job_title' | 'ats_score' | 'decision' | 'evaluated_at'
+export type SortColumn = 'company_name' | 'job_title' | 'ats_score' | 'decision' | 'evaluated_at' | 'posted_at'
 export type SortDir = 'asc' | 'desc'
 
 const DECISION_ORDER: Record<string, number> = { QUALIFIED: 0, AMBIGUOUS: 1, DISQUALIFIED: 2 }
@@ -79,6 +87,8 @@ export function sortApprovedJobs(jobs: ApprovedJob[], column: SortColumn, dir: S
       cmp = (DECISION_ORDER[a.decision] ?? 99) - (DECISION_ORDER[b.decision] ?? 99)
     } else if (column === 'evaluated_at') {
       cmp = (a.evaluated_at ?? '').localeCompare(b.evaluated_at ?? '')
+    } else if (column === 'posted_at') {
+      cmp = (a.posted_at ?? '').localeCompare(b.posted_at ?? '')
     } else {
       const av = (a[column] ?? '').toLowerCase()
       const bv = (b[column] ?? '').toLowerCase()

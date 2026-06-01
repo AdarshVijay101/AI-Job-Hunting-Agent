@@ -6,6 +6,7 @@ import { SlidePanel } from '@/components/ui/SlidePanel'
 import { Badge } from '@/components/ui/Badge'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { Pagination } from '@/components/ui/Pagination'
+import { DateRangePicker } from '@/components/ui/DateRangePicker'
 import {
   filterAllJobs, sortAllJobs,
   type AllJob, type AllJobFilters, type AllJobSortColumn, type AllJobSortDir,
@@ -53,6 +54,7 @@ const COLUMNS: { key: AllJobSortColumn | null; label: string }[] = [
   { key: 'agent_status',       label: 'Agent' },
   { key: 'final_bucket',       label: 'Bucket' },
   { key: 'latest_ats_score',   label: 'Score' },
+  { key: 'posted_at',         label: 'Posted' },
   { key: 'date_added',        label: 'Added' },
 ]
 
@@ -116,6 +118,10 @@ function JobDetail({ job }: { job: AllJob }) {
         <div>
           <p className="text-zinc-500">Source</p>
           <p className="text-zinc-200">{job.source}</p>
+        </div>
+        <div>
+          <p className="text-zinc-500">Posted</p>
+          <p className="text-zinc-200">{formatDate(job.posted_at)}</p>
         </div>
         <div>
           <p className="text-zinc-500">Added</p>
@@ -236,6 +242,7 @@ export function JobsTable({ jobs, sources }: Props) {
       { header: 'Agent',      value: r => r.agent_status },
       { header: 'Bucket',     value: r => r.final_bucket ?? '' },
       { header: 'Score',      value: r => r.latest_ats_score != null ? r.latest_ats_score.toString() : '' },
+      { header: 'Posted',     value: r => formatDate(r.posted_at) },
       { header: 'Date Added', value: r => formatDate(r.date_added) },
     ], 'all-jobs.csv')
   }
@@ -290,18 +297,17 @@ export function JobsTable({ jobs, sources }: Props) {
           {BUCKET_OPTIONS.map(v => <option key={v} value={v}>{v}</option>)}
         </select>
 
-        <input
-          type="date"
-          value={filters.dateFrom ?? ''}
-          onChange={e => updateFilters(f => ({ ...f, dateFrom: e.target.value }))}
-          className="h-7 rounded border border-zinc-700 bg-zinc-800 px-2 text-xs text-zinc-200 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+        <DateRangePicker
+          label="Posted"
+          from={filters.postedFrom}
+          to={filters.postedTo}
+          onChange={(from, to) => updateFilters(f => ({ ...f, postedFrom: from, postedTo: to }))}
         />
-        <span className="text-xs text-zinc-500">to</span>
-        <input
-          type="date"
-          value={filters.dateTo ?? ''}
-          onChange={e => updateFilters(f => ({ ...f, dateTo: e.target.value }))}
-          className="h-7 rounded border border-zinc-700 bg-zinc-800 px-2 text-xs text-zinc-200 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+        <DateRangePicker
+          label="Added"
+          from={filters.addedFrom}
+          to={filters.addedTo}
+          onChange={(from, to) => updateFilters(f => ({ ...f, addedFrom: from, addedTo: to }))}
         />
 
         {hasFilters && (
@@ -377,6 +383,7 @@ export function JobsTable({ jobs, sources }: Props) {
                     <td className="px-4 py-3"><Badge value={job.agent_status} /></td>
                     <td className="px-4 py-3">{job.final_bucket ? <Badge value={job.final_bucket} /> : <span className="text-xs text-zinc-600">—</span>}</td>
                     <td className="px-4 py-3 text-xs tabular-nums text-zinc-400">{formatScore(job.latest_ats_score)}</td>
+                    <td className="px-4 py-3 text-xs text-zinc-400">{formatDate(job.posted_at)}</td>
                     <td className="px-4 py-3 text-xs text-zinc-400">{formatDate(job.date_added)}</td>
                   </tr>
                 ))}

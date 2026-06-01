@@ -5,6 +5,7 @@ import { ChevronUp, ChevronDown, ChevronsUpDown, ExternalLink, Download } from '
 import { Badge } from '@/components/ui/Badge'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { Pagination } from '@/components/ui/Pagination'
+import { DateRangePicker } from '@/components/ui/DateRangePicker'
 import { ProofDrawer } from '@/components/proof/ProofDrawer'
 import {
   filterAtsSummaryRows,
@@ -127,18 +128,11 @@ export function AtsSummaryTable({ rows }: Props) {
           <option value="DISQUALIFIED">Disqualified</option>
         </select>
 
-        <input
-          type="date"
-          value={filters.dateFrom ?? ''}
-          onChange={e => updateFilters(f => ({ ...f, dateFrom: e.target.value }))}
-          className="h-7 rounded border border-zinc-700 bg-zinc-800 px-2 text-xs text-zinc-200 focus:outline-none focus:ring-1 focus:ring-indigo-500"
-        />
-        <span className="text-xs text-zinc-500">to</span>
-        <input
-          type="date"
-          value={filters.dateTo ?? ''}
-          onChange={e => updateFilters(f => ({ ...f, dateTo: e.target.value }))}
-          className="h-7 rounded border border-zinc-700 bg-zinc-800 px-2 text-xs text-zinc-200 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+        <DateRangePicker
+          label="Evaluated"
+          from={filters.dateFrom}
+          to={filters.dateTo}
+          onChange={(from, to) => updateFilters(f => ({ ...f, dateFrom: from, dateTo: to }))}
         />
 
         {hasFilters && (

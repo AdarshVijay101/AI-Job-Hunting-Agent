@@ -6,6 +6,7 @@ const makeJob = (
     source: string
     company_name: string
     job_title: string
+    posted_at: string | null
     date_added: string | null
     prefilter_decision: string
     agent_status: string
@@ -84,25 +85,39 @@ describe('filterAllJobs', () => {
   it('company search returns empty when neither company_name nor job_title matches', () =>
     expect(filterAllJobs(JOBS, { company: 'xyz123' })).toHaveLength(0))
 
-  it('dateFrom filters by date_added', () => {
-    const result = filterAllJobs(JOBS, { dateFrom: '2026-05-10' })
+  it('addedFrom filters by date_added', () => {
+    const result = filterAllJobs(JOBS, { addedFrom: '2026-05-10' })
     expect(result).toHaveLength(3)
   })
 
-  it('dateTo filters by date_added', () => {
-    const result = filterAllJobs(JOBS, { dateTo: '2026-05-10' })
+  it('addedTo filters by date_added', () => {
+    const result = filterAllJobs(JOBS, { addedTo: '2026-05-10' })
     expect(result).toHaveLength(2)
   })
 
   it('all filters compose (AND)', () => {
-    const result = filterAllJobs(JOBS, { source: 'LinkedIn', prefilterDecision: 'pass', dateFrom: '2026-05-05' })
+    const result = filterAllJobs(JOBS, { source: 'LinkedIn', prefilterDecision: 'pass', addedFrom: '2026-05-05' })
     expect(result).toHaveLength(1)
     expect(result[0].company_name).toBe('Beta')
   })
 
-  it('null date_added excluded when date filter active', () => {
+  it('null date_added excluded when addedFrom filter active', () => {
     const jobs = [makeJob({ date_added: null }), ...JOBS]
-    expect(filterAllJobs(jobs, { dateFrom: '2026-05-01' })).toHaveLength(4)
+    expect(filterAllJobs(jobs, { addedFrom: '2026-05-01' })).toHaveLength(4)
+  })
+
+  it('postedFrom filters by posted_at', () => {
+    const jobs = [
+      makeJob({ posted_at: '2026-04-01T00:00:00Z' }),
+      makeJob({ posted_at: '2026-04-20T00:00:00Z' }),
+      makeJob({ posted_at: null }),
+    ]
+    expect(filterAllJobs(jobs, { postedFrom: '2026-04-15' })).toHaveLength(1)
+  })
+
+  it('null posted_at excluded when postedFrom filter active', () => {
+    const jobs = [makeJob({ posted_at: '2026-04-01T00:00:00Z' }), makeJob({ posted_at: null })]
+    expect(filterAllJobs(jobs, { postedFrom: '2026-04-01' })).toHaveLength(1)
   })
 
   it('filters by agentStatus', () =>

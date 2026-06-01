@@ -55,35 +55,53 @@ describe('filterApprovedJobs', () => {
   it('unknown source returns empty', () =>
     expect(filterApprovedJobs(JOBS, { source: 'Monster' })).toHaveLength(0))
 
-  it('dateFrom includes jobs on or after the date', () => {
-    const result = filterApprovedJobs(JOBS, { dateFrom: '2026-05-15' })
+  it('evaluatedFrom includes jobs on or after the date', () => {
+    const result = filterApprovedJobs(JOBS, { evaluatedFrom: '2026-05-15' })
     expect(result).toHaveLength(3)
   })
 
-  it('dateTo includes jobs on or before the date', () => {
-    const result = filterApprovedJobs(JOBS, { dateTo: '2026-05-15' })
+  it('evaluatedTo includes jobs on or before the date', () => {
+    const result = filterApprovedJobs(JOBS, { evaluatedTo: '2026-05-15' })
     expect(result).toHaveLength(2)
   })
 
-  it('dateFrom and dateTo combined is a window', () => {
-    const result = filterApprovedJobs(JOBS, { dateFrom: '2026-05-10', dateTo: '2026-05-20' })
+  it('evaluatedFrom and evaluatedTo combined is a window', () => {
+    const result = filterApprovedJobs(JOBS, { evaluatedFrom: '2026-05-10', evaluatedTo: '2026-05-20' })
     expect(result).toHaveLength(2)
   })
 
-  it('source + date filters compose (AND)', () => {
-    const result = filterApprovedJobs(JOBS, { source: 'LinkedIn', dateFrom: '2026-05-10' })
+  it('source + evaluated date filters compose (AND)', () => {
+    const result = filterApprovedJobs(JOBS, { source: 'LinkedIn', evaluatedFrom: '2026-05-10' })
     expect(result).toHaveLength(1)
   })
 
-  it('null evaluated_at jobs are excluded when date filter is active', () => {
+  it('null evaluated_at jobs are excluded when evaluatedFrom filter is active', () => {
     const jobs = [makeJob('LinkedIn', null), ...JOBS]
-    const result = filterApprovedJobs(jobs, { dateFrom: '2026-05-01' })
+    const result = filterApprovedJobs(jobs, { evaluatedFrom: '2026-05-01' })
     expect(result).toHaveLength(4)
   })
 
   it('null evaluated_at jobs are kept when no date filter', () => {
     const jobs = [makeJob('LinkedIn', null), ...JOBS]
     expect(filterApprovedJobs(jobs, {})).toHaveLength(5)
+  })
+
+  it('postedFrom filters by posted_at', () => {
+    const jobs = [
+      { ...JOBS[0], posted_at: '2026-04-01T00:00:00Z' },
+      { ...JOBS[1], posted_at: '2026-04-20T00:00:00Z' },
+      { ...JOBS[2], posted_at: null },
+    ]
+    const result = filterApprovedJobs(jobs, { postedFrom: '2026-04-15' })
+    expect(result).toHaveLength(1)
+  })
+
+  it('null posted_at excluded when postedFrom filter active', () => {
+    const jobs = [
+      { ...JOBS[0], posted_at: '2026-04-01T00:00:00Z' },
+      { ...JOBS[1], posted_at: null },
+    ]
+    expect(filterApprovedJobs(jobs, { postedFrom: '2026-04-01' })).toHaveLength(1)
   })
 
   it('filters by decision', () =>

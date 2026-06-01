@@ -6,6 +6,52 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
+/* react-day-picker dark theme — applied via .rdp-dark wrapper class */
+.rdp-dark {
+  --rdp-accent-color: #6366f1;
+  --rdp-accent-background-color: rgba(99, 102, 241, 0.15);
+  --rdp-today-color: #818cf8;
+  --rdp-range_middle-background-color: rgba(99, 102, 241, 0.15);
+  --rdp-range_start-color: #fff;
+  --rdp-range_end-color: #fff;
+  --rdp-day-height: 32px;
+  --rdp-day-width: 32px;
+  --rdp-day_button-height: 30px;
+  --rdp-day_button-width: 30px;
+  --rdp-day_button-border-radius: 6px;
+  --rdp-nav_button-height: 1.75rem;
+  --rdp-nav_button-width: 1.75rem;
+  color: #d4d4d8;
+  font-size: 0.75rem;
+}
+.rdp-dark .rdp-caption_label {
+  font-size: 0.8125rem;
+  font-weight: 500;
+  color: #f4f4f5;
+}
+.rdp-dark .rdp-weekday {
+  font-size: 0.6rem;
+  color: #71717a;
+  opacity: 1;
+}
+.rdp-dark .rdp-day_button:hover:not([disabled]) {
+  background-color: #3f3f46;
+  color: #fff;
+}
+.rdp-dark .rdp-button_previous,
+.rdp-dark .rdp-button_next {
+  color: #a1a1aa;
+  border-radius: 4px;
+}
+.rdp-dark .rdp-button_previous:hover:not([disabled]),
+.rdp-dark .rdp-button_next:hover:not([disabled]) {
+  background-color: #3f3f46;
+  color: #fff;
+}
+.rdp-dark .rdp-chevron {
+  fill: currentColor;
+}
+
 /* Thin scrollbar */
 ::-webkit-scrollbar        { width: 6px; height: 6px; }
 ::-webkit-scrollbar-thumb  { @apply bg-zinc-700 rounded-full; }

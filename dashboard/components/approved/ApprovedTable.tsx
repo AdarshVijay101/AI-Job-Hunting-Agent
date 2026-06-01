@@ -6,6 +6,7 @@ import { SlidePanel } from '@/components/ui/SlidePanel'
 import { Badge } from '@/components/ui/Badge'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { Pagination } from '@/components/ui/Pagination'
+import { DateRangePicker } from '@/components/ui/DateRangePicker'
 import { ProofDrawer } from '@/components/proof/ProofDrawer'
 import {
   filterApprovedJobs, sortApprovedJobs,
@@ -70,6 +71,21 @@ function JobDetail({ job }: { job: ApprovedJob }) {
             </a>
           )}
         </div>
+      </div>
+
+      <div className="flex flex-wrap gap-x-6 gap-y-1 text-xs">
+        {job.posted_at && (
+          <div>
+            <p className="text-zinc-500">Posted</p>
+            <p className="text-zinc-300">{formatDate(job.posted_at)}</p>
+          </div>
+        )}
+        {job.evaluated_at && (
+          <div>
+            <p className="text-zinc-500">Evaluated</p>
+            <p className="text-zinc-300">{formatDate(job.evaluated_at)}</p>
+          </div>
+        )}
       </div>
 
       <div>
@@ -142,6 +158,7 @@ const COLUMNS: { key: SortColumn | null; label: string }[] = [
   { key: null,           label: 'Source' },
   { key: 'ats_score',    label: 'Score' },
   { key: 'decision',     label: 'Decision' },
+  { key: 'posted_at',    label: 'Posted' },
   { key: 'evaluated_at', label: 'Evaluated' },
 ]
 
@@ -192,12 +209,13 @@ export function ApprovedTable({ jobs, sources }: Props) {
       { header: 'Source',    value: r => r.source },
       { header: 'Score',     value: r => r.ats_score.toString() },
       { header: 'Decision',  value: r => r.decision },
+      { header: 'Posted',    value: r => formatDate(r.posted_at) },
       { header: 'Evaluated', value: r => formatDate(r.evaluated_at) },
       { header: 'Link',      value: r => r.listing_link ?? '' },
     ], 'approved-jobs.csv')
   }
 
-  const hasFilters = !!(filters.search || filters.source || filters.decision || filters.dateFrom || filters.dateTo)
+  const hasFilters = !!(filters.search || filters.source || filters.decision || filters.evaluatedFrom || filters.evaluatedTo || filters.postedFrom || filters.postedTo)
 
   return (
     <>
@@ -230,18 +248,17 @@ export function ApprovedTable({ jobs, sources }: Props) {
           <option value="AMBIGUOUS">Ambiguous</option>
         </select>
 
-        <input
-          type="date"
-          value={filters.dateFrom ?? ''}
-          onChange={e => updateFilters(f => ({ ...f, dateFrom: e.target.value }))}
-          className="h-7 rounded border border-zinc-700 bg-zinc-800 px-2 text-xs text-zinc-200 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+        <DateRangePicker
+          label="Evaluated"
+          from={filters.evaluatedFrom}
+          to={filters.evaluatedTo}
+          onChange={(from, to) => updateFilters(f => ({ ...f, evaluatedFrom: from, evaluatedTo: to }))}
         />
-        <span className="text-xs text-zinc-500">to</span>
-        <input
-          type="date"
-          value={filters.dateTo ?? ''}
-          onChange={e => updateFilters(f => ({ ...f, dateTo: e.target.value }))}
-          className="h-7 rounded border border-zinc-700 bg-zinc-800 px-2 text-xs text-zinc-200 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+        <DateRangePicker
+          label="Posted"
+          from={filters.postedFrom}
+          to={filters.postedTo}
+          onChange={(from, to) => updateFilters(f => ({ ...f, postedFrom: from, postedTo: to }))}
         />
 
         {hasFilters && (
@@ -315,6 +332,7 @@ export function ApprovedTable({ jobs, sources }: Props) {
                     <td className="px-4 py-3 text-xs text-zinc-400">{job.source}</td>
                     <td className="px-4 py-3 text-xs tabular-nums text-zinc-200">{formatScore(job.ats_score)}</td>
                     <td className="px-4 py-3"><Badge value={job.decision} /></td>
+                    <td className="px-4 py-3 text-xs text-zinc-400">{formatDate(job.posted_at)}</td>
                     <td className="px-4 py-3 text-xs text-zinc-400">{formatDate(job.evaluated_at)}</td>
                   </tr>
                 ))}
