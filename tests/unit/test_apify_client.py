@@ -1,0 +1,233 @@
+import pytest
+from src.fetch.apify_client import (
+    _resolve_runs,
+    _resolve_ats,
+    _normalize_location,
+    normalize_item,
+    MAX_RUNS,
+)
+
+
+# ---------------------------------------------------------------------------
+# _resolve_runs — new format (base + runs)
+# ---------------------------------------------------------------------------
+
+class TestResolveRunsNewFormat:
+    def _cfg(self, base=None, runs=None):
+        cfg = {}
+        if base is not None:
+            cfg["base"] = base
+        if runs is not None:
+            cfg["runs"] = runs
+        return cfg
+
+    def test_single_run_merges_base(self):
+        cfg = self._cfg(
+            base={"timeRange": "24h", "limit": 100},
+            runs=[{"label": "Workday", "ats": ["workday"]}],
+        )
+        result = _resolve_runs(cfg)
+        assert len(result) == 1
+        label, run_input = result[0]
+        assert label == "Workday"
+        assert run_input["timeRange"] == "24h"
+        assert run_input["limit"] == 100
+        assert run_input["ats"] == ["workday"]
+
+    def test_run_key_overrides_base(self):
+        cfg = self._cfg(
+            base={"limit": 100},
+            runs=[{"label": "Custom", "limit": 50, "ats": ["greenhouse"]}],
+        )
+        _, run_input = _resolve_runs(cfg)[0]
+        assert run_input["limit"] == 50
+
+    def test_four_runs_returned(self):
+        cfg = self._cfg(
+            base={"timeRange": "24h"},
+            runs=[
+                {"label": "Workday",    "ats": ["workday"]},
+                {"label": "Greenhouse", "ats": ["greenhouse"]},
+                {"label": "Ashby",      "ats": ["ashby"]},
+                {"label": "All others"},
+            ],
+        )
+        result = _resolve_runs(cfg)
+        assert len(result) == 4
+
+    def test_all_others_run_has_no_ats_key(self):
+        cfg = self._cfg(
+            base={"timeRange": "24h"},
+            runs=[{"label": "All others", "atsExclusionFilter": ["workday", "greenhouse", "ashby"]}],
+        )
+        _, run_input = _resolve_runs(cfg)[0]
+        assert "ats" not in run_input
+
+    def test_all_others_run_has_exclusion_filter(self):
+        cfg = self._cfg(
+            base={"timeRange": "24h"},
+            runs=[{"label": "All others", "atsExclusionFilter": ["workday", "greenhouse", "ashby"]}],
+        )
+        _, run_input = _resolve_runs(cfg)[0]
+        assert run_input["atsExclusionFilter"] == ["workday", "greenhouse", "ashby"]
+
+    def test_label_stripped_from_run_input(self):
+        cfg = self._cfg(
+            base={},
+            runs=[{"label": "Workday", "ats": ["workday"]}],
+        )
+        _, run_input = _resolve_runs(cfg)[0]
+        assert "label" not in run_input
+
+    def test_label_returned_as_first_tuple_element(self):
+        cfg = self._cfg(base={}, runs=[{"label": "Greenhouse", "ats": ["greenhouse"]}])
+        label, _ = _resolve_runs(cfg)[0]
+        assert label == "Greenhouse"
+
+    def test_exceeding_max_runs_raises(self):
+        cfg = self._cfg(
+            base={},
+            runs=[{"label": str(i)} for i in range(MAX_RUNS + 1)],
+        )
+        with pytest.raises(ValueError, match="maximum is"):
+            _resolve_runs(cfg)
+
+    def test_runs_not_a_list_raises(self):
+        cfg = self._cfg(base={}, runs="not-a-list")
+        with pytest.raises(ValueError, match="must be a list"):
+            _resolve_runs(cfg)
+
+    def test_base_not_mutated_across_runs(self):
+        cfg = self._cfg(
+            base={"limit": 100},
+            runs=[
+                {"label": "A", "ats": ["workday"]},
+                {"label": "B", "ats": ["greenhouse"]},
+            ],
+        )
+        result = _resolve_runs(cfg)
+        _, input_a = result[0]
+        _, input_b = result[1]
+        assert input_a["ats"] == ["workday"]
+        assert input_b["ats"] == ["greenhouse"]
+        # original base dict is unchanged
+        assert "ats" not in cfg["base"]
+
+
+# ---------------------------------------------------------------------------
+# _resolve_runs — legacy format (single run_input)
+# ---------------------------------------------------------------------------
+
+class TestResolveRunsLegacyFormat:
+    def test_legacy_single_run(self):
+        cfg = {"run_input": {"timeRange": "24h", "ats": ["workday"]}}
+        result = _resolve_runs(cfg)
+        assert len(result) == 1
+        label, run_input = result[0]
+        assert label is None
+        assert run_input["ats"] == ["workday"]
+
+    def test_legacy_empty_run_input(self):
+        result = _resolve_runs({})
+        assert len(result) == 1
+        label, run_input = result[0]
+        assert label is None
+        assert run_input == {}
+
+
+# ---------------------------------------------------------------------------
+# _resolve_ats
+# ---------------------------------------------------------------------------
+
+class TestResolveAts:
+    def test_workday_myworkdayjobs(self):
+        assert _resolve_ats("jobs.myworkdayjobs.com") == "workday"
+
+    def test_workday_myworkdaysite(self):
+        assert _resolve_ats("acme.myworkdaysite.com") == "workday"
+
+    def test_greenhouse(self):
+        assert _resolve_ats("boards.greenhouse.io") == "greenhouse"
+
+    def test_lever(self):
+        assert _resolve_ats("jobs.lever.co") == "lever"
+
+    def test_ashby(self):
+        assert _resolve_ats("jobs.ashbyhq.com") == "ashby"
+
+    def test_unknown_domain_returned_as_is(self):
+        assert _resolve_ats("careers.example.com") == "careers.example.com"
+
+    def test_none_returns_none(self):
+        assert _resolve_ats(None) is None
+
+    def test_empty_string_returns_none(self):
+        assert _resolve_ats("") is None
+
+
+# ---------------------------------------------------------------------------
+# _normalize_location
+# ---------------------------------------------------------------------------
+
+class TestNormalizeLocation:
+    def test_string_passthrough(self):
+        from src.fetch.apify_client import _normalize_location
+        assert _normalize_location("Austin, TX") == "Austin, TX"
+
+    def test_dict_extracts_locality(self):
+        from src.fetch.apify_client import _normalize_location
+        raw = {"@type": "Place", "address": {"addressLocality": "Seattle"}}
+        assert _normalize_location(raw) == "Seattle"
+
+    def test_list_joins_localities(self):
+        from src.fetch.apify_client import _normalize_location
+        raw = [
+            {"address": {"addressLocality": "New York"}},
+            {"address": {"addressLocality": "Remote"}},
+        ]
+        assert _normalize_location(raw) == "New York, Remote"
+
+    def test_none_returns_none(self):
+        from src.fetch.apify_client import _normalize_location
+        assert _normalize_location(None) is None
+
+    def test_empty_string_returns_none(self):
+        from src.fetch.apify_client import _normalize_location
+        assert _normalize_location("") is None
+
+
+# ---------------------------------------------------------------------------
+# normalize_item
+# ---------------------------------------------------------------------------
+
+class TestNormalizeItem:
+    def _item(self, **kwargs):
+        base = {
+            "url": "https://example.com/job/1",
+            "title": "Software Engineer",
+            "organization": "Acme",
+            "source_domain": "boards.greenhouse.io",
+        }
+        base.update(kwargs)
+        return base
+
+    def test_returns_none_when_no_url(self):
+        assert normalize_item({}) is None
+        assert normalize_item({"title": "SWE"}) is None
+
+    def test_maps_fields_correctly(self):
+        result = normalize_item(self._item())
+        assert result["listing_link"] == "https://example.com/job/1"
+        assert result["job_title"] == "Software Engineer"
+        assert result["company_name"] == "Acme"
+        assert result["source"] == "greenhouse"
+
+    def test_missing_optional_fields_are_none(self):
+        result = normalize_item({"url": "https://example.com/job/2"})
+        assert result["job_title"] is None
+        assert result["company_name"] is None
+        assert result["location"] is None
+        assert result["jd"] is None
+        assert result["posted_at"] is None
+        assert result["job_id"] is None
+        assert result["source"] is None

@@ -1,7 +1,9 @@
 apify:
   actor_id: "s3dtSTZSZWFtAVLn5"
   credentials_env: APIFY_TOKEN
-  run_input:
+
+  # Shared defaults merged into every run. A run key overrides base.
+  base:
     timeRange: "24h"
     limit: 200
     includeAi: false
@@ -13,8 +15,6 @@ apify:
     aiHasSalary: false
     aiVisaSponsorshipFilter: false
     "remote only (legacy)": false
-    ats:
-      - "workday"
     titleSearch:
       - "Software Engineer"
       - "Software Development Engineer"
@@ -47,3 +47,26 @@ apify:
       - "Clearance"
       - "Sponsorship is not available"
       - "Candidates must be eligible to work in the United States without requiring company sponsorship to obtain or keep U.S. work authorization"
+
+  # Each run is merged with base. Omitting `ats` fetches from all ATS platforms.
+  runs:
+    - label: "Workday"
+      ats:
+        - "workday"
+
+    - label: "Greenhouse"
+      ats:
+        - "greenhouse"
+
+    - label: "Ashby"
+      ats:
+        - "ashby"
+
+    - label: "All others"
+      # No `ats` key — Apify fetches from every ATS it supports.
+      # atsExclusionFilter tells the actor to skip these three so there
+      # is no overlap with the dedicated runs above.
+      atsExclusionFilter:
+        - "workday"
+        - "greenhouse"
+        - "ashby"
