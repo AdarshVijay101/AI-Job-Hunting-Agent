@@ -5,6 +5,7 @@ import { ExternalLink, ChevronUp, ChevronDown, ChevronsUpDown } from 'lucide-rea
 import { SlidePanel } from '@/components/ui/SlidePanel'
 import { Badge } from '@/components/ui/Badge'
 import { EmptyState } from '@/components/ui/EmptyState'
+import { ProofDrawer } from '@/components/proof/ProofDrawer'
 import {
   filterApprovedJobs, sortApprovedJobs,
   type ApprovedJob, type ApprovedFilters, type SortColumn, type SortDir,
@@ -151,10 +152,11 @@ function SortIcon({ column, sortCol, sortDir }: { column: SortColumn | null; sor
 }
 
 export function ApprovedTable({ jobs, sources }: Props) {
-  const [filters, setFilters] = useState<ApprovedFilters>({})
-  const [selected, setSelected] = useState<ApprovedJob | null>(null)
-  const [sortCol, setSortCol]   = useState<SortColumn>('ats_score')
-  const [sortDir, setSortDir]   = useState<SortDir>('desc')
+  const [filters, setFilters]     = useState<ApprovedFilters>({})
+  const [selected, setSelected]   = useState<ApprovedJob | null>(null)
+  const [proofEvalId, setProofEvalId] = useState<string | null>(null)
+  const [sortCol, setSortCol]     = useState<SortColumn>('ats_score')
+  const [sortDir, setSortDir]     = useState<SortDir>('desc')
 
   const filtered = useMemo(() => {
     const f = filterApprovedJobs(jobs, filters)
@@ -286,11 +288,30 @@ export function ApprovedTable({ jobs, sources }: Props) {
 
       <SlidePanel
         open={!!selected}
-        onClose={() => setSelected(null)}
+        onClose={() => { setSelected(null); setProofEvalId(null) }}
         title={selected ? `${selected.job_title ?? 'Job'} — ${selected.company_name ?? ''}` : ''}
       >
-        {selected && <JobDetail job={selected} />}
+        {selected && (
+          <>
+            <JobDetail job={selected} />
+            {selected.evaluation_id && (
+              <div className="mt-4 border-t border-zinc-800 pt-4">
+                <button
+                  onClick={() => setProofEvalId(id => id ? null : selected.evaluation_id)}
+                  className="w-full rounded border border-zinc-700 bg-zinc-800 px-3 py-2 text-xs font-medium text-zinc-300 hover:bg-zinc-700 hover:text-zinc-100 transition-colors"
+                >
+                  {proofEvalId ? 'Hide Proof' : 'View Proof →'}
+                </button>
+              </div>
+            )}
+          </>
+        )}
       </SlidePanel>
+
+      <ProofDrawer
+        evaluationId={proofEvalId}
+        onClose={() => setProofEvalId(null)}
+      />
     </>
   )
 }
