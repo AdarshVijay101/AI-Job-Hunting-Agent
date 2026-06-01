@@ -11,6 +11,32 @@ import {
 } from '@/lib/utils/jobs'
 import { formatScore, formatDate } from '@/lib/utils/transforms'
 
+function ScoreBar({ label, value }: { label: string; value: number | null }) {
+  const v = value ?? 0
+  return (
+    <div>
+      <div className="mb-1 flex justify-between text-xs">
+        <span className="text-zinc-400">{label}</span>
+        <span className="tabular-nums text-zinc-300">{formatScore(value)}</span>
+      </div>
+      <div className="h-1.5 rounded-full bg-zinc-800">
+        <div className="h-1.5 rounded-full bg-indigo-500" style={{ width: `${v}%` }} />
+      </div>
+    </div>
+  )
+}
+
+function StringList({ items, emptyText }: { items: string[] | null; emptyText: string }) {
+  if (!items || items.length === 0) return <p className="text-xs text-zinc-500">{emptyText}</p>
+  return (
+    <ul className="space-y-1">
+      {items.map((item, i) => (
+        <li key={i} className="text-xs text-zinc-300">• {item}</li>
+      ))}
+    </ul>
+  )
+}
+
 interface Props {
   jobs: AllJob[]
   sources: string[]
@@ -96,13 +122,67 @@ function JobDetail({ job }: { job: AllJob }) {
         {job.latest_ats_score != null && (
           <div>
             <p className="text-zinc-500">ATS Score</p>
-            <p className="text-zinc-200 tabular-nums">{formatScore(job.latest_ats_score)}</p>
+            <p className="text-2xl font-semibold tabular-nums text-zinc-100">{formatScore(job.latest_ats_score)}</p>
           </div>
         )}
       </div>
 
-      <ReasonList label="Pre-filter Reasons"   items={job.prefilter_reasons} />
-      <ReasonList label="Disqualifier Flags"   items={job.disqualifier_flags} />
+      {job.tech_stack_score != null && (
+        <div>
+          <p className="mb-3 text-xs font-medium uppercase tracking-wider text-zinc-500">Dimension Scores</p>
+          <div className="space-y-2.5">
+            <ScoreBar label="Tech Stack"  value={job.tech_stack_score} />
+            <ScoreBar label="Seniority"   value={job.seniority_score} />
+            <ScoreBar label="Domain"      value={job.domain_score} />
+            <ScoreBar label="Clearance"   value={job.clearance_score} />
+            <ScoreBar label="Overall Fit" value={job.overall_fit_score} />
+          </div>
+        </div>
+      )}
+
+      {job.reasoning_summary && (
+        <div>
+          <p className="mb-1 text-xs font-medium uppercase tracking-wider text-zinc-500">Reasoning</p>
+          <p className="text-xs leading-relaxed text-zinc-300">{job.reasoning_summary}</p>
+        </div>
+      )}
+
+      {job.top_strengths && job.top_strengths.length > 0 && (
+        <div>
+          <p className="mb-2 text-xs font-medium uppercase tracking-wider text-zinc-500">Top Strengths</p>
+          <StringList items={job.top_strengths} emptyText="" />
+        </div>
+      )}
+
+      {job.top_gaps && job.top_gaps.length > 0 && (
+        <div>
+          <p className="mb-2 text-xs font-medium uppercase tracking-wider text-zinc-500">Top Gaps</p>
+          <StringList items={job.top_gaps} emptyText="" />
+        </div>
+      )}
+
+      {job.missing_required_skills && job.missing_required_skills.length > 0 && (
+        <div>
+          <p className="mb-2 text-xs font-medium uppercase tracking-wider text-zinc-500">Missing Required Skills</p>
+          <StringList items={job.missing_required_skills} emptyText="" />
+        </div>
+      )}
+
+      {job.risk_flags && job.risk_flags.length > 0 && (
+        <div>
+          <p className="mb-2 text-xs font-medium uppercase tracking-wider text-zinc-500">Risk Flags</p>
+          <StringList items={job.risk_flags} emptyText="" />
+        </div>
+      )}
+
+      {job.hard_gate_found && (
+        <div className="rounded border border-red-800 bg-red-950/50 px-3 py-2 text-xs text-red-400">
+          Hard disqualifier detected
+        </div>
+      )}
+
+      <ReasonList label="Pre-filter Reasons" items={job.prefilter_reasons} />
+      <ReasonList label="Disqualifier Flags" items={job.disqualifier_flags} />
 
       {job.jd && (
         <div>

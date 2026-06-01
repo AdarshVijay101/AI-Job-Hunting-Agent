@@ -29,6 +29,18 @@ const makeJob = (
   prefilter_reasons: null,
   disqualifier_flags: null,
   jd: null,
+  evaluation_id: null,
+  tech_stack_score: null,
+  seniority_score: null,
+  domain_score: null,
+  clearance_score: null,
+  overall_fit_score: null,
+  reasoning_summary: null,
+  top_strengths: null,
+  top_gaps: null,
+  missing_required_skills: null,
+  risk_flags: null,
+  hard_gate_found: null,
   ...overrides,
 })
 

@@ -15,6 +15,19 @@ export interface AllJob {
   prefilter_reasons: { reason_code: string; reason_text: string }[] | null
   disqualifier_flags: { reason_code: string; reason_text: string }[] | null
   jd: string | null
+  // dimension scores — merged from job_evaluations (is_latest=true), null if not yet evaluated
+  evaluation_id: string | null
+  tech_stack_score: number | null
+  seniority_score: number | null
+  domain_score: number | null
+  clearance_score: number | null
+  overall_fit_score: number | null
+  reasoning_summary: string | null
+  top_strengths: string[] | null
+  top_gaps: string[] | null
+  missing_required_skills: string[] | null
+  risk_flags: string[] | null
+  hard_gate_found: boolean | null
 }
 
 export interface AllJobFilters {

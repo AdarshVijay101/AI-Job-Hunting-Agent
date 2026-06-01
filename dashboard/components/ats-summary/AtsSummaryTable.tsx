@@ -25,10 +25,10 @@ const COLUMNS: { key: AtsSummarySortColumn | null; label: string }[] = [
   { key: null,           label: 'Resume'           },
   { key: 'ats_score',    label: 'Score'            },
   { key: 'decision',     label: 'Decision'         },
-  { key: 'proof_rows',   label: 'Proof'            },
-  { key: 'matched_rows', label: 'Matched'          },
-  { key: 'missing_rows', label: 'Missing'          },
-  { key: null,           label: 'Hard Gate Failed' },
+  { key: 'proof_rows',   label: 'Requirements' },
+  { key: 'matched_rows', label: 'Met'          },
+  { key: 'missing_rows', label: 'Gaps'         },
+  { key: null,           label: 'Hard Gate ✗'  },
   { key: 'evaluated_at', label: 'Evaluated'        },
 ]
 
