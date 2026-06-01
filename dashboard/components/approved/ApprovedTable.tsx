@@ -1,16 +1,18 @@
 'use client'
 
 import { useState, useMemo } from 'react'
-import { ExternalLink, ChevronUp, ChevronDown, ChevronsUpDown } from 'lucide-react'
+import { ExternalLink, ChevronUp, ChevronDown, ChevronsUpDown, Download } from 'lucide-react'
 import { SlidePanel } from '@/components/ui/SlidePanel'
 import { Badge } from '@/components/ui/Badge'
 import { EmptyState } from '@/components/ui/EmptyState'
+import { Pagination } from '@/components/ui/Pagination'
 import { ProofDrawer } from '@/components/proof/ProofDrawer'
 import {
   filterApprovedJobs, sortApprovedJobs,
   type ApprovedJob, type ApprovedFilters, type SortColumn, type SortDir,
 } from '@/lib/utils/approved'
 import { formatScore, formatDate } from '@/lib/utils/transforms'
+import { exportToCsv } from '@/lib/utils/export'
 
 interface Props {
   jobs: ApprovedJob[]
@@ -152,40 +154,66 @@ function SortIcon({ column, sortCol, sortDir }: { column: SortColumn | null; sor
 }
 
 export function ApprovedTable({ jobs, sources }: Props) {
-  const [filters, setFilters]     = useState<ApprovedFilters>({})
-  const [selected, setSelected]   = useState<ApprovedJob | null>(null)
+  const [filters, setFilters]         = useState<ApprovedFilters>({})
+  const [page, setPage]               = useState(1)
+  const [pageSize, setPageSize]       = useState(20)
+  const [selected, setSelected]       = useState<ApprovedJob | null>(null)
   const [proofEvalId, setProofEvalId] = useState<string | null>(null)
-  const [sortCol, setSortCol]     = useState<SortColumn>('ats_score')
-  const [sortDir, setSortDir]     = useState<SortDir>('desc')
+  const [sortCol, setSortCol]         = useState<SortColumn>('ats_score')
+  const [sortDir, setSortDir]         = useState<SortDir>('desc')
 
   const filtered = useMemo(() => {
     const f = filterApprovedJobs(jobs, filters)
     return sortApprovedJobs(f, sortCol, sortDir)
   }, [jobs, filters, sortCol, sortDir])
 
+  const paginated = useMemo(
+    () => filtered.slice((page - 1) * pageSize, page * pageSize),
+    [filtered, page, pageSize]
+  )
+
+  function updateFilters(updater: (f: ApprovedFilters) => ApprovedFilters) {
+    setFilters(updater)
+    setPage(1)
+  }
+
   function handleSort(col: SortColumn | null) {
     if (!col) return
     if (col === sortCol) setSortDir(d => d === 'asc' ? 'desc' : 'asc')
     else { setSortCol(col); setSortDir('desc') }
+    setPage(1)
+  }
+
+  function handleExport() {
+    exportToCsv(filtered, [
+      { header: 'Company',   value: r => r.company_name ?? '' },
+      { header: 'Role',      value: r => r.job_title ?? '' },
+      { header: 'Location',  value: r => r.location ?? '' },
+      { header: 'Source',    value: r => r.source },
+      { header: 'Score',     value: r => r.ats_score.toString() },
+      { header: 'Decision',  value: r => r.decision },
+      { header: 'Evaluated', value: r => formatDate(r.evaluated_at) },
+      { header: 'Link',      value: r => r.listing_link ?? '' },
+    ], 'approved-jobs.csv')
   }
 
   const hasFilters = !!(filters.search || filters.source || filters.decision || filters.dateFrom || filters.dateTo)
 
   return (
     <>
-      {/* Filter toolbar — ordered to match column order: Company/Role, Source, Decision, Evaluated */}
+      {/* Filter toolbar */}
       <div className="mb-4 flex flex-wrap items-center gap-2">
         <input
           type="text"
           placeholder="Company / Role…"
           value={filters.search ?? ''}
-          onChange={e => setFilters(f => ({ ...f, search: e.target.value }))}
+          onChange={e => updateFilters(f => ({ ...f, search: e.target.value }))}
           className="h-7 rounded border border-zinc-700 bg-zinc-800 px-2 text-xs text-zinc-200 placeholder-zinc-600 focus:outline-none focus:ring-1 focus:ring-indigo-500"
         />
 
         <select
           value={filters.source ?? ''}
-          onChange={e => setFilters(f => ({ ...f, source: e.target.value }))}
+          onChange={e => updateFilters(f => ({ ...f, source: e.target.value }))}
           className="h-7 rounded border border-zinc-700 bg-zinc-800 px-2 text-xs text-zinc-200 focus:outline-none focus:ring-1 focus:ring-indigo-500"
         >
           <option value="">All sources</option>
@@ -194,7 +222,7 @@ export function ApprovedTable({ jobs, sources }: Props) {
 
         <select
           value={filters.decision ?? ''}
-          onChange={e => setFilters(f => ({ ...f, decision: e.target.value }))}
+          onChange={e => updateFilters(f => ({ ...f, decision: e.target.value }))}
           className="h-7 rounded border border-zinc-700 bg-zinc-800 px-2 text-xs text-zinc-200 focus:outline-none focus:ring-1 focus:ring-indigo-500"
         >
           <option value="">All decisions</option>
@@ -205,84 +233,102 @@ export function ApprovedTable({ jobs, sources }: Props) {
         <input
           type="date"
           value={filters.dateFrom ?? ''}
-          onChange={e => setFilters(f => ({ ...f, dateFrom: e.target.value }))}
+          onChange={e => updateFilters(f => ({ ...f, dateFrom: e.target.value }))}
           className="h-7 rounded border border-zinc-700 bg-zinc-800 px-2 text-xs text-zinc-200 focus:outline-none focus:ring-1 focus:ring-indigo-500"
         />
         <span className="text-xs text-zinc-500">to</span>
         <input
           type="date"
           value={filters.dateTo ?? ''}
-          onChange={e => setFilters(f => ({ ...f, dateTo: e.target.value }))}
+          onChange={e => updateFilters(f => ({ ...f, dateTo: e.target.value }))}
           className="h-7 rounded border border-zinc-700 bg-zinc-800 px-2 text-xs text-zinc-200 focus:outline-none focus:ring-1 focus:ring-indigo-500"
         />
 
         {hasFilters && (
           <button
-            onClick={() => setFilters({})}
+            onClick={() => { setFilters({}); setPage(1) }}
             className="h-7 rounded border border-zinc-700 bg-zinc-800 px-2 text-xs text-zinc-400 hover:text-zinc-100 transition-colors"
           >
             Clear
           </button>
         )}
 
-        <span className="ml-auto text-xs text-zinc-500">{filtered.length} job{filtered.length !== 1 ? 's' : ''}</span>
+        <div className="ml-auto flex items-center gap-2">
+          <span className="text-xs text-zinc-500">{filtered.length} job{filtered.length !== 1 ? 's' : ''}</span>
+          <button
+            onClick={handleExport}
+            disabled={filtered.length === 0}
+            className="flex items-center gap-1 h-7 rounded border border-zinc-700 bg-zinc-800 px-2 text-xs text-zinc-400 hover:text-zinc-100 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+          >
+            <Download size={11} /> Export
+          </button>
+        </div>
       </div>
 
       {/* Table */}
       {filtered.length === 0 ? (
         <EmptyState title={hasFilters ? 'No jobs match these filters' : 'No approved jobs yet'} />
       ) : (
-        <div className="rounded-lg border border-zinc-800 bg-zinc-900/50 overflow-hidden">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b border-zinc-800">
-                {COLUMNS.map(col => (
-                  <th
-                    key={col.label}
-                    onClick={() => handleSort(col.key)}
-                    className={`px-4 py-2.5 text-left text-xs font-medium uppercase tracking-wider text-zinc-500 select-none ${col.key ? 'cursor-pointer hover:text-zinc-300' : ''}`}
-                  >
-                    <span className="inline-flex items-center gap-1">
-                      {col.label}
-                      <SortIcon column={col.key} sortCol={sortCol} sortDir={sortDir} />
-                    </span>
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {filtered.map(job => (
-                <tr
-                  key={job.job_id}
-                  onClick={() => setSelected(job)}
-                  className="cursor-pointer border-b border-zinc-800/50 last:border-0 hover:bg-zinc-800/30 transition-colors"
-                >
-                  <td className="px-4 py-3 text-xs text-zinc-300">{job.company_name ?? '—'}</td>
-                  <td className="px-4 py-3 text-xs font-medium max-w-[200px] truncate">
-                    {job.listing_link ? (
-                      <a
-                        href={job.listing_link}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        onClick={e => e.stopPropagation()}
-                        className="text-indigo-400 hover:text-indigo-300 hover:underline transition-colors"
-                      >
-                        {job.job_title ?? '—'}
-                      </a>
-                    ) : (
-                      <span className="text-zinc-100">{job.job_title ?? '—'}</span>
-                    )}
-                  </td>
-                  <td className="px-4 py-3 text-xs text-zinc-400">{job.location ?? '—'}</td>
-                  <td className="px-4 py-3 text-xs text-zinc-400">{job.source}</td>
-                  <td className="px-4 py-3 text-xs tabular-nums text-zinc-200">{formatScore(job.ats_score)}</td>
-                  <td className="px-4 py-3"><Badge value={job.decision} /></td>
-                  <td className="px-4 py-3 text-xs text-zinc-400">{formatDate(job.evaluated_at)}</td>
+        <>
+          <div className="rounded-lg border border-zinc-800 bg-zinc-900/50 overflow-hidden">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-zinc-800">
+                  {COLUMNS.map(col => (
+                    <th
+                      key={col.label}
+                      onClick={() => handleSort(col.key)}
+                      className={`px-4 py-2.5 text-left text-xs font-medium uppercase tracking-wider text-zinc-500 select-none ${col.key ? 'cursor-pointer hover:text-zinc-300' : ''}`}
+                    >
+                      <span className="inline-flex items-center gap-1">
+                        {col.label}
+                        <SortIcon column={col.key} sortCol={sortCol} sortDir={sortDir} />
+                      </span>
+                    </th>
+                  ))}
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+              </thead>
+              <tbody>
+                {paginated.map(job => (
+                  <tr
+                    key={job.job_id}
+                    onClick={() => setSelected(job)}
+                    className="cursor-pointer border-b border-zinc-800/50 last:border-0 hover:bg-zinc-800/30 transition-colors"
+                  >
+                    <td className="px-4 py-3 text-xs text-zinc-300">{job.company_name ?? '—'}</td>
+                    <td className="px-4 py-3 text-xs font-medium max-w-[200px] truncate">
+                      {job.listing_link ? (
+                        <a
+                          href={job.listing_link}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          onClick={e => e.stopPropagation()}
+                          className="text-indigo-400 hover:text-indigo-300 hover:underline transition-colors"
+                        >
+                          {job.job_title ?? '—'}
+                        </a>
+                      ) : (
+                        <span className="text-zinc-100">{job.job_title ?? '—'}</span>
+                      )}
+                    </td>
+                    <td className="px-4 py-3 text-xs text-zinc-400">{job.location ?? '—'}</td>
+                    <td className="px-4 py-3 text-xs text-zinc-400">{job.source}</td>
+                    <td className="px-4 py-3 text-xs tabular-nums text-zinc-200">{formatScore(job.ats_score)}</td>
+                    <td className="px-4 py-3"><Badge value={job.decision} /></td>
+                    <td className="px-4 py-3 text-xs text-zinc-400">{formatDate(job.evaluated_at)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <Pagination
+            total={filtered.length}
+            page={page}
+            pageSize={pageSize}
+            onPage={setPage}
+            onPageSize={setPageSize}
+          />
+        </>
       )}
 
       <SlidePanel
