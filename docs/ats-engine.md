@@ -14,13 +14,27 @@ The LLM's raw JSON output is passed into a strict Pydantic model (`LLMEvaluation
 The validated JSON evidence is passed into our Python rules engine (`src/contracts/job_evaluation_contract.py`). The Python engine calculates the actual scores.
 
 ### Score Breakdown
-The maximum ATS score is 100, broken down as follows:
-* **Tech Stack**: 55 points (Frameworks, Languages, Tools)
-* **Seniority**: 25 points (Years of experience, leadership)
-* **Domain**: 10 points (Industry experience - neutral if not required)
-* **Clearance**: 10 points (Security clearance - neutral if not required)
+The ATS score is a weighted sum of four dimension scores (each 0–100), computed entirely in Python:
 
-If Domain or Clearance are not explicitly required by the job description, the candidate automatically receives full points for those sections so their overall score isn't artificially deflated.
+```python
+score = (
+    tech_stack_score  * 0.45
+    + seniority_score * 0.30
+    + adjusted_domain * 0.15
+    + adjusted_clearance * 0.10
+)
+```
+
+| Dimension | Weight | Notes |
+|---|---|---|
+| Tech Stack | **45%** | Frameworks, languages, tools |
+| Seniority | **30%** | Years of experience, leadership |
+| Domain | **15%** | Industry experience |
+| Clearance | **10%** | Security clearance |
+
+**Neutral substitution:** If `domain_required = false`, domain is substituted with 70 (not the LLM's score) so the candidate isn't penalized for a requirement that doesn't exist. Same applies to clearance. Tech stack and seniority have no such neutralization — they always use the LLM's score at full weight.
+
+> **Note:** An earlier version of this doc stated weights of 55/25/10/10. Those were incorrect. The actual code weights above are the source of truth. See `FINDINGS.md` — Finding 2 for the audit trail.
 
 ## 4. ATS Decision Modes
 The Python engine evaluates the total ATS score and extracted evidence using the active `ATS_DECISION_MODE`. The current default mode is **`practical`**.

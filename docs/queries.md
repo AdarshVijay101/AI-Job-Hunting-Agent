@@ -1,6 +1,6 @@
-# Supabase Queries for Bhargav
+# Supabase Queries
 
-Here are the exact, ready-to-run SQL queries you can use in your dashboard backend/frontend to pull the correct data.
+Ready-to-run SQL queries for dashboard development and debugging.
 
 ---
 
@@ -80,7 +80,41 @@ order by evaluated_at desc;
 
 ---
 
-### 6. Debug: Proof Count Check
+### 7. Debug: Missing Required Skills
+```sql
+select *
+from public.v_ats_match_proof
+where requirement_importance = 'REQUIRED'
+  and matched = false
+order by evaluated_at desc;
+```
+
+---
+
+### 8. Debug: Hard Gate Failures
+```sql
+select *
+from public.v_ats_match_proof
+where requirement_importance = 'HARD_GATE'
+  and matched = false
+order by evaluated_at desc;
+```
+
+---
+
+### 9. Debug: Top Matched Requirements
+```sql
+select *
+from public.v_ats_match_proof
+where matched = true
+  and match_strength in ('EXACT', 'STRONG')
+order by score_awarded desc
+limit 20;
+```
+
+---
+
+### 10. Debug: Proof Count Check
 Verify that the proof row counts map correctly to the active evaluations.
 ```sql
 select

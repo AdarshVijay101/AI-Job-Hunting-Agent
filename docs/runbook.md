@@ -1,6 +1,6 @@
 # Operation Runbook
 
-This document details the exact commands needed to operate the OpenClaw ATS engine locally.
+This document details the exact commands needed to operate and schedule the OpenClaw ATS engine.
 
 ## Required Environment Variables
 Ensure your `.env` file in the root of the project contains these EXACT values:
@@ -55,6 +55,63 @@ python scripts/evaluate_ats_accuracy.py
 Executes all 130+ unit and integration tests.
 ```bash
 pytest -v
+```
+
+### 7. Full Health Check Sequence
+Run this in order to fully verify backend health after any change:
+```bash
+pytest -v
+python scripts/run_openclaw_cycle.py
+python scratch/verify_ats_match_proof.py
+python scripts/recompute_ats_decisions.py --gold-only
+python scripts/evaluate_ats_accuracy.py
+```
+
+---
+
+---
+
+## Scheduling the Pipeline
+
+The entrypoint script is cron-safe and scheduler-agnostic. Pick one option:
+
+### Option A: Linux / macOS Cron
+```bash
+crontab -e
+# Add (runs every 6 hours, appends to log):
+0 */6 * * * cd "/path/to/job-hunt-agent" && .venv/bin/python scripts/openclaw_entrypoint.py >> logs/openclaw_cron.log 2>&1
+```
+
+### Option B: WSL Cron (Windows + WSL)
+```bash
+# Note: Team 2 developed on Windows. Adjust path to match your WSL mount.
+0 */6 * * * cd "/mnt/d/DATA ENGINEER/PROJECTS/job-hunt-agent" && .venv_wsl/bin/python scripts/openclaw_entrypoint.py >> logs/openclaw_cron.log 2>&1
+```
+
+### Option C: Windows Task Scheduler
+1. Create a Basic Task → Repeat every X hours
+2. Action: Start a Program
+3. Program: `wsl.exe`
+4. Arguments: `--cd "/mnt/d/DATA ENGINEER/PROJECTS/job-hunt-agent" .venv_wsl/bin/python scripts/openclaw_entrypoint.py`
+
+### Verifying a run completed
+When the entrypoint runs, stdout will show:
+```
+=== OpenClaw Agent Triggered Job Hunt Cycle ===
+=== Starting OpenClaw Orchestrator ===
+[1] Fetching jobs...
+[2] Deduplicating...
+[3] Inserting new jobs...
+[4] Running prefilter...
+[5] Running evaluation...
+[6] Running verification gate...
+[7] Exporting & Notifying...
+
+=== OpenClaw Orchestration Summary ===
+Fetched              : X
+Duplicates           : Y
+Inserted             : Z
+...
 ```
 
 ---

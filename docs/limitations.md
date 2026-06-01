@@ -21,7 +21,7 @@ This document serves as an honest assessment of the system's current state, what
 
 ### 3. Dashboard Duplication
 **Truth:** The backend provides perfect, deterministic scores and buckets via the Supabase views.
-**Limitation:** Bhargav **must not** attempt to duplicate the scoring logic in the UI frontend. Doing so guarantees that the frontend and backend will eventually drift out of sync. Always trust the views.
+**Limitation:** The dashboard must not duplicate the scoring logic in the UI frontend. Doing so guarantees that the frontend and backend will eventually drift out of sync. Always trust the views.
 
 ### 4. Human Review is Still Required
 **Truth:** The ATS Engine is an aggressive pre-filter, not an autonomous hiring manager.
@@ -29,4 +29,15 @@ This document serves as an honest assessment of the system's current state, what
 
 ### 5. Security
 **Truth:** The `SUPABASE_SERVICE_ROLE_KEY` bypasses all Row Level Security (RLS).
-**Limitation:** This key must **never** be committed to the repository, baked into a Docker image, or exposed in the frontend dashboard. The backend needs it to do its heavy lifting, but the frontend should rely on anon keys + RLS policies (handled in Bhargav's scope).
+**Limitation:** This key must **never** be committed to the repository, baked into a Docker image, or exposed in the frontend dashboard. The backend needs it to do its heavy lifting; the frontend should rely on anon keys + RLS policies.
+
+### 6. ATS Scoring Is Calibrated for Technical IC Roles Only
+**Truth:** The Python scoring formula hardcodes `tech_stack * 0.45` with no neutralization rule, and `practical` mode requires `tech_stack_score >= 70` as a mandatory gate for QUALIFIED.
+**Limitation:** The system correctly evaluates Software Engineers, Data/ML Engineers, DevOps, and Architect roles. For non-technical roles (Business Analyst, Product Manager, Consultant, Program Manager), qualified candidates will be systematically under-scored — stuck at AMBIGUOUS or wrongly DISQUALIFIED — because tech stack gets 45% of the score unconditionally.
+**Current scope:** The SRS `profile.yaml` targets Software/Backend/Full Stack Engineers, so this is not a bug for the intended user. It becomes a problem if a different user type runs the pipeline against their own profile.
+**See:** `FINDINGS.md` — Finding 1 for full role-by-role breakdown and the open question on making weights configurable.
+
+### 7. Doc/Code Weight Discrepancy (Resolved)
+**Truth:** `docs/ats-engine.md` previously stated incorrect scoring weights: Tech Stack 55%, Seniority 25%, Domain 10%, Clearance 10%.
+**Actual code weights:** Tech Stack 45%, Seniority 30%, Domain 15%, Clearance 10%.
+**Status:** `docs/ats-engine.md` and `CLAUDE.md` have been corrected. `FINDINGS.md` — Finding 2 serves as the audit trail.

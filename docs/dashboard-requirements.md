@@ -1,6 +1,6 @@
-# Dashboard Requirements for Bhargav
+# Dashboard Requirements
 
-This document specifies how the frontend dashboard should be built to consume the backend data correctly. 
+This document specifies how the frontend dashboard should be built to consume the backend data correctly.
 
 ## Core Principle
 **Do not compute ATS scores or make final qualification decisions in the dashboard.** The backend Python scoring engine handles all of this. Your dashboard must purely act as a read-only presentation layer (except for user-editable fields like bookmarks/notes).
