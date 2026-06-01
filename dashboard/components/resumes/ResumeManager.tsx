@@ -22,8 +22,10 @@ function ResumeDetail({ r }: { r: ResumeVersion }) {
     { label: 'Phone',       value: r.phone },
     { label: 'LinkedIn',    value: r.linkedin_url },
     { label: 'GitHub',      value: r.github_url },
-    { label: 'Target Role', value: r.target_role },
-    { label: 'Created',     value: formatDate(r.created_at) },
+    { label: 'Target Role',  value: r.target_role },
+    { label: 'Location',     value: r.current_location },
+    { label: 'Relocation',   value: r.relocation_preference },
+    { label: 'Created',      value: formatDate(r.created_at) },
   ]
 
   return (

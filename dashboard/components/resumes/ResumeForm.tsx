@@ -118,6 +118,14 @@ export function ResumeForm({ resume, onSuccess, onCancel }: Props) {
         <input className={INPUT_CLS} placeholder="e.g. Software Engineer" value={fields.target_role} onChange={e => set('target_role', e.target.value)} />
       </Field>
 
+      <Field label="Current Location">
+        <input className={INPUT_CLS} placeholder="e.g. Austin, TX" value={fields.current_location} onChange={e => set('current_location', e.target.value)} />
+      </Field>
+
+      <Field label="Relocation Preferences">
+        <input className={INPUT_CLS} placeholder="e.g. Open to remote or relocation to NYC, SF" value={fields.relocation_preference} onChange={e => set('relocation_preference', e.target.value)} />
+      </Field>
+
       <Field label="Experience">
         <textarea
           rows={10}

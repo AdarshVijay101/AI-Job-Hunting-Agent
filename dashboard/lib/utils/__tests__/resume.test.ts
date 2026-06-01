@@ -2,15 +2,17 @@ import { describe, it, expect } from 'vitest'
 import { assembleResumeText, validateResumeFields, type ResumeFields } from '../resume'
 
 const full: ResumeFields = {
-  resume_name:  'SWE v1',
-  first_name:   'John',
-  last_name:    'Smith',
-  phone:        '+1 555 123 4567',
-  email:        'john@example.com',
-  linkedin_url: 'https://linkedin.com/in/johnsmith',
-  github_url:   'https://github.com/johnsmith',
-  target_role:  'Software Engineer',
-  experience:   '5+ years of full-stack development.',
+  resume_name:          'SWE v1',
+  first_name:           'John',
+  last_name:            'Smith',
+  phone:                '+1 555 123 4567',
+  email:                'john@example.com',
+  linkedin_url:         'https://linkedin.com/in/johnsmith',
+  github_url:           'https://github.com/johnsmith',
+  target_role:          'Software Engineer',
+  experience:           '5+ years of full-stack development.',
+  current_location:     'Austin, TX',
+  relocation_preference: 'Open to remote or NYC',
 }
 
 // ── assembleResumeText ────────────────────────────────────────────────────────
