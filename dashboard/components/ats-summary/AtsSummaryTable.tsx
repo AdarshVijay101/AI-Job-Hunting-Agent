@@ -4,6 +4,7 @@ import { useState, useMemo } from 'react'
 import { ChevronUp, ChevronDown, ChevronsUpDown, ExternalLink } from 'lucide-react'
 import { Badge } from '@/components/ui/Badge'
 import { EmptyState } from '@/components/ui/EmptyState'
+import { ProofDrawer } from '@/components/proof/ProofDrawer'
 import {
   filterAtsSummaryRows,
   sortAtsSummaryRows,
@@ -16,7 +17,6 @@ import { formatScore, formatDate } from '@/lib/utils/transforms'
 
 interface Props {
   rows: AtsSummaryRow[]
-  onSelectEval?: (evaluationId: string) => void
 }
 
 const COLUMNS: { key: AtsSummarySortColumn | null; label: string }[] = [
@@ -46,11 +46,11 @@ function SortIcon({
     : <ChevronDown size={12} className="text-indigo-400" />
 }
 
-export function AtsSummaryTable({ rows, onSelectEval }: Props) {
-  const [filters, setFilters]   = useState<AtsSummaryFilters>({})
+export function AtsSummaryTable({ rows }: Props) {
+  const [filters, setFilters]       = useState<AtsSummaryFilters>({})
   const [selectedId, setSelectedId] = useState<string | null>(null)
-  const [sortCol, setSortCol]   = useState<AtsSummarySortColumn>('evaluated_at')
-  const [sortDir, setSortDir]   = useState<SortDir>('desc')
+  const [sortCol, setSortCol]       = useState<AtsSummarySortColumn>('evaluated_at')
+  const [sortDir, setSortDir]       = useState<SortDir>('desc')
 
   const filtered = useMemo(() => {
     const f = filterAtsSummaryRows(rows, filters)
@@ -64,14 +64,18 @@ export function AtsSummaryTable({ rows, onSelectEval }: Props) {
   }
 
   function handleRowClick(row: AtsSummaryRow) {
-    setSelectedId(row.evaluation_id)
-    onSelectEval?.(row.evaluation_id)
+    setSelectedId(prev => prev === row.evaluation_id ? null : row.evaluation_id)
   }
 
   const hasFilters = !!(filters.search || filters.decision || filters.dateFrom || filters.dateTo)
 
   return (
     <>
+      <ProofDrawer
+        evaluationId={selectedId}
+        onClose={() => setSelectedId(null)}
+      />
+
       {/* Filter toolbar */}
       <div className="mb-4 flex flex-wrap items-center gap-2">
         <input
