@@ -7,6 +7,7 @@ import {
   CheckCircle,
   ClipboardList,
   Clock,
+  FileText,
   TrendingUp,
 } from 'lucide-react'
 import { isActiveRoute } from '@/lib/utils/nav'
@@ -16,6 +17,7 @@ const NAV_ITEMS = [
   { href: '/jobs',        label: 'All Jobs',       icon: Briefcase     },
   { href: '/ats-summary', label: 'ATS Summary',    icon: ClipboardList },
   { href: '/runs',        label: 'Run History',    icon: Clock         },
+  { href: '/resumes',     label: 'Resumes',        icon: FileText      },
   { href: '/analytics',   label: 'Analytics',      icon: TrendingUp    },
 ]
 
