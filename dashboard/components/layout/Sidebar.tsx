@@ -7,18 +7,16 @@ import {
   CheckCircle,
   ClipboardList,
   Clock,
-  Filter,
   TrendingUp,
 } from 'lucide-react'
 import { isActiveRoute } from '@/lib/utils/nav'
 
 const NAV_ITEMS = [
-  { href: '/funnel',      label: 'Pipeline Funnel', icon: Filter        },
-  { href: '/approved',    label: 'Approved Jobs',   icon: CheckCircle   },
-  { href: '/jobs',        label: 'All Jobs',         icon: Briefcase     },
-  { href: '/runs',        label: 'Run History',      icon: Clock         },
-  { href: '/ats-summary', label: 'ATS Summary',      icon: ClipboardList },
-  { href: '/analytics',   label: 'Analytics',        icon: TrendingUp    },
+  { href: '/approved',    label: 'Approved Jobs', icon: CheckCircle   },
+  { href: '/jobs',        label: 'All Jobs',       icon: Briefcase     },
+  { href: '/ats-summary', label: 'ATS Summary',    icon: ClipboardList },
+  { href: '/runs',        label: 'Run History',    icon: Clock         },
+  { href: '/analytics',   label: 'Analytics',      icon: TrendingUp    },
 ]
 
 export function Sidebar() {

@@ -9,12 +9,13 @@ import {
   computeDimensionAverages, computeTopMissingSkills, computeTopCompanies,
   type AnalyticsJob, type AnalyticsEval,
 } from '@/lib/utils/analytics'
-import { computeFunnelStages } from '@/lib/utils/funnel'
+import { computeFunnelStages, type BreakdownItem } from '@/lib/utils/funnel'
 import { formatScore } from '@/lib/utils/transforms'
 
 interface Props {
   jobs: AnalyticsJob[]
   evals: AnalyticsEval[]
+  breakdown: BreakdownItem[]
 }
 
 // ── Shared primitives ─────────────────────────────────────────────────────────
@@ -72,7 +73,7 @@ function OverviewSection({ jobs }: { jobs: AnalyticsJob[] }) {
 
 // ── Section 2: Funnel + Jobs per day ─────────────────────────────────────────
 
-function FunnelSection({ jobs }: { jobs: AnalyticsJob[] }) {
+function FunnelSection({ jobs, breakdown }: { jobs: AnalyticsJob[]; breakdown: BreakdownItem[] }) {
   const stages = computeFunnelStages(jobs as unknown as Parameters<typeof computeFunnelStages>[0])
   const perDay  = computeJobsPerDay(jobs)
 
@@ -108,6 +109,14 @@ function FunnelSection({ jobs }: { jobs: AnalyticsJob[] }) {
               </LineChart>
             </ResponsiveContainer>
           )}
+        </Card>
+
+        <Card>
+          <p className="mb-3 text-xs font-medium text-zinc-400">Pre-filter Discard Reasons</p>
+          <HorizontalBars
+            data={breakdown.map(b => ({ label: b.label, count: b.count }))}
+            emptyText="No discards yet."
+          />
         </Card>
       </div>
     </Section>
@@ -201,11 +210,11 @@ function DiscoverySection({ jobs, evals }: { jobs: AnalyticsJob[]; evals: Analyt
 
 // ── Root ──────────────────────────────────────────────────────────────────────
 
-export function AnalyticsSections({ jobs, evals }: Props) {
+export function AnalyticsSections({ jobs, evals, breakdown }: Props) {
   return (
     <div className="space-y-10">
       <OverviewSection jobs={jobs} />
-      <FunnelSection   jobs={jobs} />
+      <FunnelSection   jobs={jobs} breakdown={breakdown} />
       <ScoringSection  evals={evals} />
       <DiscoverySection jobs={jobs} evals={evals} />
     </div>

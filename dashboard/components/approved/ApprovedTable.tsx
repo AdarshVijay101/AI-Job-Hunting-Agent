@@ -200,7 +200,6 @@ export function ApprovedTable({ jobs, sources }: Props) {
           <option value="">All decisions</option>
           <option value="QUALIFIED">Qualified</option>
           <option value="AMBIGUOUS">Ambiguous</option>
-          <option value="DISQUALIFIED">Disqualified</option>
         </select>
 
         <input
