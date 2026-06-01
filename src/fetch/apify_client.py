@@ -66,7 +66,7 @@ def normalize_item(item: dict) -> dict | None:
         "jd":           item.get("description_text"),
         "posted_at":    item.get("date_posted"),
         "job_id":       item.get("id"),
-        "source":       _resolve_ats(item.get("source_domain")),
+        "source":       item.get("source") or None,
     }
 
 

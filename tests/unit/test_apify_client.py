@@ -206,7 +206,7 @@ class TestNormalizeItem:
             "url": "https://example.com/job/1",
             "title": "Software Engineer",
             "organization": "Acme",
-            "source_domain": "boards.greenhouse.io",
+            "source": "greenhouse",
         }
         base.update(kwargs)
         return base
@@ -221,6 +221,14 @@ class TestNormalizeItem:
         assert result["job_title"] == "Software Engineer"
         assert result["company_name"] == "Acme"
         assert result["source"] == "greenhouse"
+
+    def test_source_uses_source_key_not_domain(self):
+        result = normalize_item(self._item(source="workday", source_domain="recruit.hirebridge.com"))
+        assert result["source"] == "workday"
+
+    def test_empty_source_returns_none(self):
+        result = normalize_item(self._item(source=""))
+        assert result["source"] is None
 
     def test_missing_optional_fields_are_none(self):
         result = normalize_item({"url": "https://example.com/job/2"})
