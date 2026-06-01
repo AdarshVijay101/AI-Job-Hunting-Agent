@@ -1,0 +1,195 @@
+'use client'
+
+import { useState, useMemo } from 'react'
+import { ChevronUp, ChevronDown, ChevronsUpDown, ExternalLink } from 'lucide-react'
+import { Badge } from '@/components/ui/Badge'
+import { EmptyState } from '@/components/ui/EmptyState'
+import {
+  filterAtsSummaryRows,
+  sortAtsSummaryRows,
+  type AtsSummaryRow,
+  type AtsSummaryFilters,
+  type AtsSummarySortColumn,
+  type SortDir,
+} from '@/lib/utils/ats-summary'
+import { formatScore, formatDate } from '@/lib/utils/transforms'
+
+interface Props {
+  rows: AtsSummaryRow[]
+  onSelectEval?: (evaluationId: string) => void
+}
+
+const COLUMNS: { key: AtsSummarySortColumn | null; label: string }[] = [
+  { key: 'company_name', label: 'Company'          },
+  { key: 'job_title',    label: 'Role'             },
+  { key: null,           label: 'Resume'           },
+  { key: 'ats_score',    label: 'Score'            },
+  { key: 'decision',     label: 'Decision'         },
+  { key: 'proof_rows',   label: 'Proof'            },
+  { key: 'matched_rows', label: 'Matched'          },
+  { key: 'missing_rows', label: 'Missing'          },
+  { key: null,           label: 'Hard Gate Failed' },
+  { key: 'evaluated_at', label: 'Evaluated'        },
+]
+
+function SortIcon({
+  column, sortCol, sortDir,
+}: {
+  column: AtsSummarySortColumn | null
+  sortCol: AtsSummarySortColumn
+  sortDir: SortDir
+}) {
+  if (!column) return null
+  if (column !== sortCol) return <ChevronsUpDown size={12} className="text-zinc-600" />
+  return sortDir === 'asc'
+    ? <ChevronUp size={12} className="text-indigo-400" />
+    : <ChevronDown size={12} className="text-indigo-400" />
+}
+
+export function AtsSummaryTable({ rows, onSelectEval }: Props) {
+  const [filters, setFilters]   = useState<AtsSummaryFilters>({})
+  const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [sortCol, setSortCol]   = useState<AtsSummarySortColumn>('evaluated_at')
+  const [sortDir, setSortDir]   = useState<SortDir>('desc')
+
+  const filtered = useMemo(() => {
+    const f = filterAtsSummaryRows(rows, filters)
+    return sortAtsSummaryRows(f, sortCol, sortDir)
+  }, [rows, filters, sortCol, sortDir])
+
+  function handleSort(col: AtsSummarySortColumn | null) {
+    if (!col) return
+    if (col === sortCol) setSortDir(d => d === 'asc' ? 'desc' : 'asc')
+    else { setSortCol(col); setSortDir('desc') }
+  }
+
+  function handleRowClick(row: AtsSummaryRow) {
+    setSelectedId(row.evaluation_id)
+    onSelectEval?.(row.evaluation_id)
+  }
+
+  const hasFilters = !!(filters.search || filters.decision || filters.dateFrom || filters.dateTo)
+
+  return (
+    <>
+      {/* Filter toolbar */}
+      <div className="mb-4 flex flex-wrap items-center gap-2">
+        <input
+          type="text"
+          placeholder="Company / Role…"
+          value={filters.search ?? ''}
+          onChange={e => setFilters(f => ({ ...f, search: e.target.value }))}
+          className="h-7 rounded border border-zinc-700 bg-zinc-800 px-2 text-xs text-zinc-200 placeholder-zinc-600 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+        />
+
+        <select
+          value={filters.decision ?? ''}
+          onChange={e => setFilters(f => ({ ...f, decision: e.target.value }))}
+          className="h-7 rounded border border-zinc-700 bg-zinc-800 px-2 text-xs text-zinc-200 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+        >
+          <option value="">All decisions</option>
+          <option value="QUALIFIED">Qualified</option>
+          <option value="AMBIGUOUS">Ambiguous</option>
+          <option value="DISQUALIFIED">Disqualified</option>
+        </select>
+
+        <input
+          type="date"
+          value={filters.dateFrom ?? ''}
+          onChange={e => setFilters(f => ({ ...f, dateFrom: e.target.value }))}
+          className="h-7 rounded border border-zinc-700 bg-zinc-800 px-2 text-xs text-zinc-200 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+        />
+        <span className="text-xs text-zinc-500">to</span>
+        <input
+          type="date"
+          value={filters.dateTo ?? ''}
+          onChange={e => setFilters(f => ({ ...f, dateTo: e.target.value }))}
+          className="h-7 rounded border border-zinc-700 bg-zinc-800 px-2 text-xs text-zinc-200 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+        />
+
+        {hasFilters && (
+          <button
+            onClick={() => setFilters({})}
+            className="h-7 rounded border border-zinc-700 bg-zinc-800 px-2 text-xs text-zinc-400 hover:text-zinc-100 transition-colors"
+          >
+            Clear
+          </button>
+        )}
+
+        <span className="ml-auto text-xs text-zinc-500">
+          {filtered.length} evaluation{filtered.length !== 1 ? 's' : ''}
+        </span>
+      </div>
+
+      {/* Table */}
+      {filtered.length === 0 ? (
+        <EmptyState title={hasFilters ? 'No evaluations match these filters' : 'No evaluations yet'} />
+      ) : (
+        <div className="rounded-lg border border-zinc-800 bg-zinc-900/50 overflow-hidden">
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="border-b border-zinc-800">
+                {COLUMNS.map(col => (
+                  <th
+                    key={col.label}
+                    onClick={() => handleSort(col.key)}
+                    className={`px-4 py-2.5 text-left text-xs font-medium uppercase tracking-wider text-zinc-500 select-none ${col.key ? 'cursor-pointer hover:text-zinc-300' : ''}`}
+                  >
+                    <span className="inline-flex items-center gap-1">
+                      {col.label}
+                      <SortIcon column={col.key} sortCol={sortCol} sortDir={sortDir} />
+                    </span>
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {filtered.map(row => (
+                <tr
+                  key={row.evaluation_id}
+                  onClick={() => handleRowClick(row)}
+                  className={`cursor-pointer border-b border-zinc-800/50 last:border-0 transition-colors ${
+                    selectedId === row.evaluation_id
+                      ? 'bg-zinc-800/60'
+                      : 'hover:bg-zinc-800/30'
+                  }`}
+                >
+                  <td className="px-4 py-3 text-xs text-zinc-300">{row.company_name ?? '—'}</td>
+                  <td className="px-4 py-3 text-xs font-medium max-w-[180px] truncate">
+                    {row.listing_link ? (
+                      <a
+                        href={row.listing_link}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={e => e.stopPropagation()}
+                        className="inline-flex items-center gap-1 text-indigo-400 hover:text-indigo-300 hover:underline transition-colors"
+                      >
+                        {row.job_title ?? '—'} <ExternalLink size={10} />
+                      </a>
+                    ) : (
+                      <span className="text-zinc-100">{row.job_title ?? '—'}</span>
+                    )}
+                  </td>
+                  <td className="px-4 py-3 text-xs text-zinc-400">{row.resume_name ?? '—'}</td>
+                  <td className="px-4 py-3 text-xs tabular-nums text-zinc-200">{formatScore(row.ats_score)}</td>
+                  <td className="px-4 py-3"><Badge value={row.decision ?? ''} /></td>
+                  <td className="px-4 py-3 text-xs tabular-nums text-zinc-400">{row.proof_rows}</td>
+                  <td className="px-4 py-3 text-xs tabular-nums text-green-400">{row.matched_rows}</td>
+                  <td className="px-4 py-3 text-xs tabular-nums text-amber-400">{row.missing_rows}</td>
+                  <td className="px-4 py-3 text-xs tabular-nums">
+                    {row.hard_gate_failed_rows > 0 ? (
+                      <span className="text-red-400">{row.hard_gate_failed_rows}</span>
+                    ) : (
+                      <span className="text-zinc-600">0</span>
+                    )}
+                  </td>
+                  <td className="px-4 py-3 text-xs text-zinc-400">{formatDate(row.evaluated_at)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </>
+  )
+}
