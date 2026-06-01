@@ -194,3 +194,4 @@ logs/
 __pycache__/
 .pytest_cache/
 *.pyc
+archived_local_only/
