@@ -13,6 +13,33 @@ ANTHROPIC_MAX_TOKENS=12000
 
 ---
 
+## LLM Provider Configuration
+
+Set `LLM_PROVIDER` and `LLM_MODEL` (plus the matching API key) in `.env`:
+
+| Provider | `LLM_PROVIDER` value | Key env var | Notes |
+|---|---|---|---|
+| Anthropic | `anthropic` | `ANTHROPIC_API_KEY` | Default |
+| OpenAI | `openai` | `OPENAI_API_KEY` | |
+| DeepSeek | `deepseek` | `DEEPSEEK_API_KEY` | |
+| Qwen | `qwen` | `QWEN_API_KEY` | Auto-configures DashScope endpoint |
+| Groq | `groq` | `GROQ_API_KEY` | Auto-configures Groq's OpenAI-compatible endpoint |
+| NVIDIA | `nvidia` | `NVIDIA_API_KEY` | Auto-configures NVIDIA's OpenAI-compatible endpoint |
+| Ollama (local) | `ollama` | `OLLAMA_BASE_URL` | No cloud key required |
+| Any other | `openai_compatible` | `OPENAI_COMPATIBLE_API_KEY` + `OPENAI_COMPATIBLE_BASE_URL` | Together, OpenRouter, etc. |
+
+Override at runtime without touching `.env`:
+```bash
+python scripts/openclaw_entrypoint.py --llm-provider groq --llm-model llama-3.3-70b-versatile
+```
+
+Validate config without spending tokens:
+```bash
+python scripts/check_llm_provider.py --dry-run-config
+```
+
+---
+
 ## One-Time Setup
 
 ### Seed the Active Resume
