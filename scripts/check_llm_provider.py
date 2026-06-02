@@ -31,8 +31,8 @@ def check_keys_for_provider(provider: str) -> bool:
     elif provider == "qwen" and not os.getenv("QWEN_API_KEY"):
         print("[!] Missing QWEN_API_KEY")
         return False
-    elif provider == "openai_compatible" and (not os.getenv("OPENAI_COMPATIBLE_API_KEY") or not os.getenv("OPENAI_COMPATIBLE_BASE_URL")):
-        print("[!] Missing OPENAI_COMPATIBLE_API_KEY or OPENAI_COMPATIBLE_BASE_URL")
+    elif provider in ["openai_compatible", "groq", "nvidia"] and (not os.getenv("OPENAI_COMPATIBLE_API_KEY") and not os.getenv(f"{provider.upper()}_API_KEY")):
+        print("[!] Missing API key for OpenAI-compatible provider. Need OPENAI_COMPATIBLE_API_KEY or provider-specific key.")
         return False
     # Ollama has a default base URL, no key needed
     return True
