@@ -505,19 +505,29 @@ def run_full_cycle(config: dict) -> dict:
     print("\n[2] Deduplicating...")
     dedup_res, new_jobs, duplicates = run_dedup_stage(config, fetched_jobs)
     results["dedup"] = dedup_res
-    
+    if dedup_res["status"] == "failed":
+        print(f"  [!] Dedup failed: {dedup_res['errors']}")
+        return results
+
     print("\n[3] Inserting jobs...")
     insert_res = run_insert_stage(config, new_jobs)
     results["insert"] = insert_res
-    
+    if insert_res["status"] == "failed":
+        print(f"  [!] Insert failed: {insert_res['errors']}")
+        return results
+
     print("\n[4] Prefiltering...")
     prefilter_res = run_prefilter_stage(config)
     results["prefilter"] = prefilter_res
-    
+    if prefilter_res["status"] == "failed":
+        print(f"  [!] Prefilter failed: {prefilter_res['errors']}")
+
     print("\n[5] Evaluating...")
     eval_res, stats = run_evaluation_stage(config)
     results["evaluation"] = eval_res
-    
+    if eval_res["status"] in ("failed", "warning") and eval_res.get("errors"):
+        print(f"  [!] Evaluation {eval_res['status']}: {eval_res['errors']}")
+
     print("\n[6] Verifying proof...")
     ver_res = run_verification_stage(config)
     results["verification"] = ver_res
