@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import {
   assembleResumeText, validateResumeFields, fieldsFromResume, EMPTY_FIELDS,
+  AUTH_STATUS_OPTIONS,
   type ResumeVersion, type ResumeFields,
 } from '@/lib/utils/resume'
 
@@ -125,6 +126,44 @@ export function ResumeForm({ resume, onSuccess, onCancel }: Props) {
       <Field label="Relocation Preferences">
         <input className={INPUT_CLS} placeholder="e.g. Open to remote or relocation to NYC, SF" value={fields.relocation_preference} onChange={e => set('relocation_preference', e.target.value)} />
       </Field>
+
+      <div className="rounded border border-zinc-700 px-3 py-3 space-y-3">
+        <p className="text-xs font-medium text-zinc-300">Work Authorization</p>
+        <p className="text-xs text-zinc-500">Used by the AI as ground truth — prevents incorrect sponsorship conflict judgements.</p>
+        <Field label="Status">
+          <select
+            className={INPUT_CLS}
+            value={fields.auth_status}
+            onChange={e => set('auth_status', e.target.value)}
+          >
+            <option value="">Select status…</option>
+            {AUTH_STATUS_OPTIONS.map(o => (
+              <option key={o.value} value={o.value}>{o.label}</option>
+            ))}
+          </select>
+        </Field>
+        <div className="flex items-start gap-2">
+          <input
+            id="auth_needs_sponsorship"
+            type="checkbox"
+            checked={fields.auth_needs_sponsorship}
+            onChange={e => setFields(f => ({ ...f, auth_needs_sponsorship: e.target.checked }))}
+            className="mt-0.5 h-3.5 w-3.5 rounded border-zinc-600 bg-zinc-800 accent-indigo-500"
+          />
+          <label htmlFor="auth_needs_sponsorship" className="text-xs text-zinc-400 leading-tight cursor-pointer">
+            I need employer H-1B sponsorship
+            <span className="block text-zinc-600 mt-0.5">Check this if you are approaching end of STEM OPT or otherwise need H-1B to continue working.</span>
+          </label>
+        </div>
+        <Field label="Notes">
+          <input
+            className={INPUT_CLS}
+            placeholder="e.g. On OPT EAD, no H-1B needed. Not eligible for roles requiring US citizenship or PR."
+            value={fields.auth_notes}
+            onChange={e => set('auth_notes', e.target.value)}
+          />
+        </Field>
+      </div>
 
       <Field label="Experience">
         <textarea

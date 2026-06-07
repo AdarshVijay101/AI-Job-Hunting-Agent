@@ -1,3 +1,21 @@
+export const AUTH_STATUS_OPTIONS = [
+  { value: 'OPT_EAD',     label: 'OPT EAD (F-1, 12-month)' },
+  { value: 'STEM_OPT',    label: 'STEM OPT Extension (24-month)' },
+  { value: 'H1B',         label: 'H-1B Visa' },
+  { value: 'GREEN_CARD',  label: 'Green Card / Permanent Resident' },
+  { value: 'CITIZEN',     label: 'US Citizen' },
+  { value: 'TN',          label: 'TN Visa (Canada / Mexico)' },
+  { value: 'OTHER',       label: 'Other' },
+] as const
+
+export type AuthStatus = typeof AUTH_STATUS_OPTIONS[number]['value']
+
+export interface WorkAuthorization {
+  status: AuthStatus
+  needs_sponsorship: boolean
+  notes: string
+}
+
 export interface ResumeVersion {
   id: string
   resume_name: string | null
@@ -14,6 +32,7 @@ export interface ResumeVersion {
   experience: string | null
   current_location: string | null
   relocation_preference: string | null
+  work_authorization: WorkAuthorization | null
 }
 
 export interface ResumeFields {
@@ -28,6 +47,9 @@ export interface ResumeFields {
   experience: string
   current_location: string
   relocation_preference: string
+  auth_status: string
+  auth_needs_sponsorship: boolean
+  auth_notes: string
 }
 
 export const EMPTY_FIELDS: ResumeFields = {
@@ -42,21 +64,27 @@ export const EMPTY_FIELDS: ResumeFields = {
   experience: '',
   current_location: '',
   relocation_preference: '',
+  auth_status: '',
+  auth_needs_sponsorship: false,
+  auth_notes: '',
 }
 
 export function fieldsFromResume(r: ResumeVersion): ResumeFields {
   return {
-    resume_name:          r.resume_name          ?? '',
-    first_name:           r.first_name           ?? '',
-    last_name:            r.last_name            ?? '',
-    phone:                r.phone                ?? '',
-    email:                r.email                ?? '',
-    linkedin_url:         r.linkedin_url         ?? '',
-    github_url:           r.github_url           ?? '',
-    target_role:          r.target_role          ?? '',
-    experience:           r.experience           ?? '',
-    current_location:     r.current_location     ?? '',
+    resume_name:           r.resume_name           ?? '',
+    first_name:            r.first_name            ?? '',
+    last_name:             r.last_name             ?? '',
+    phone:                 r.phone                 ?? '',
+    email:                 r.email                 ?? '',
+    linkedin_url:          r.linkedin_url          ?? '',
+    github_url:            r.github_url            ?? '',
+    target_role:           r.target_role           ?? '',
+    experience:            r.experience            ?? '',
+    current_location:      r.current_location      ?? '',
     relocation_preference: r.relocation_preference ?? '',
+    auth_status:            r.work_authorization?.status            ?? '',
+    auth_needs_sponsorship: r.work_authorization?.needs_sponsorship ?? false,
+    auth_notes:             r.work_authorization?.notes             ?? '',
   }
 }
 
@@ -64,14 +92,26 @@ export function assembleResumeText(f: ResumeFields): string {
   const lines: string[] = []
 
   const name = [f.first_name.trim(), f.last_name.trim()].filter(Boolean).join(' ')
-  if (name)                          lines.push(`Name: ${name}`)
-  if (f.phone.trim())                lines.push(`Phone: ${f.phone.trim()}`)
-  if (f.email.trim())                lines.push(`Email: ${f.email.trim()}`)
-  if (f.linkedin_url.trim())         lines.push(`LinkedIn: ${f.linkedin_url.trim()}`)
-  if (f.github_url.trim())           lines.push(`GitHub: ${f.github_url.trim()}`)
-  if (f.target_role.trim())          lines.push(`Target Role: ${f.target_role.trim()}`)
-  if (f.current_location.trim())     lines.push(`Current Location: ${f.current_location.trim()}`)
-  if (f.relocation_preference.trim()) lines.push(`Relocation: ${f.relocation_preference.trim()}`)
+  if (name)              lines.push(`Name: ${name}`)
+  if (f.phone.trim())    lines.push(`Phone: ${f.phone.trim()}`)
+  if (f.email.trim())    lines.push(`Email: ${f.email.trim()}`)
+  if (f.linkedin_url.trim()) lines.push(`LinkedIn: ${f.linkedin_url.trim()}`)
+  if (f.github_url.trim())   lines.push(`GitHub: ${f.github_url.trim()}`)
+  if (f.target_role.trim())  lines.push(`Target Role: ${f.target_role.trim()}`)
+
+  const hasMetadata = f.current_location.trim() || f.relocation_preference.trim() || f.auth_status.trim()
+  if (hasMetadata) {
+    lines.push('')
+    lines.push('PROFILE METADATA')
+    if (f.current_location.trim())      lines.push(`Current Location: ${f.current_location.trim()}`)
+    if (f.relocation_preference.trim()) lines.push(`Relocation: ${f.relocation_preference.trim()}`)
+    if (f.auth_status.trim()) {
+      const label = AUTH_STATUS_OPTIONS.find(o => o.value === f.auth_status)?.label ?? f.auth_status
+      lines.push(`Work Authorization: ${label}`)
+      lines.push(`Needs H-1B Sponsorship: ${f.auth_needs_sponsorship ? 'Yes' : 'No'}`)
+      if (f.auth_notes.trim()) lines.push(`Authorization Notes: ${f.auth_notes.trim()}`)
+    }
+  }
 
   if (f.experience.trim()) {
     lines.push('')
