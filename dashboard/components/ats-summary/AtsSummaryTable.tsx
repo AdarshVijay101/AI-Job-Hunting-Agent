@@ -32,6 +32,7 @@ const COLUMNS: { key: AtsSummarySortColumn | null; label: string }[] = [
   { key: 'matched_rows', label: 'Met'          },
   { key: 'missing_rows', label: 'Gaps'         },
   { key: null,           label: 'Hard Gate ✗'  },
+  { key: null,           label: 'Model'        },
   { key: 'evaluated_at', label: 'Evaluated'    },
 ]
 
@@ -94,6 +95,7 @@ export function AtsSummaryTable({ rows }: Props) {
       { header: 'Met',              value: r => r.matched_rows.toString() },
       { header: 'Gaps',             value: r => r.missing_rows.toString() },
       { header: 'Hard Gate Failed', value: r => r.hard_gate_failed_rows.toString() },
+      { header: 'Model',            value: r => r.model_name ?? '' },
       { header: 'Evaluated',        value: r => formatDate(r.evaluated_at) },
     ], 'ats-summary.csv')
   }
@@ -221,6 +223,7 @@ export function AtsSummaryTable({ rows }: Props) {
                         <span className="text-zinc-600">0</span>
                       )}
                     </td>
+                    <td className="px-4 py-3 text-xs font-mono text-zinc-500">{row.model_name ?? '—'}</td>
                     <td className="px-4 py-3 text-xs text-zinc-400">{formatDate(row.evaluated_at)}</td>
                   </tr>
                 ))}

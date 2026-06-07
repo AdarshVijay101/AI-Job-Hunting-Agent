@@ -19,6 +19,7 @@ export interface AtsSummaryRow {
   overall_fit_score: number | null
   latest_ats_score: number | null
   final_bucket: string | null
+  model_name: string | null
   evaluated_at: string | null
   proof_rows: number
   matched_rows: number
