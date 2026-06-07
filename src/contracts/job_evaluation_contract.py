@@ -248,8 +248,8 @@ class ComputedEvaluation(BaseModel):
     reasoning: str
     risk_notes: List[str]
     recommended_next_action: str
-    llm_claimed_ats_score: float
-    llm_claimed_bucket: str
+    llm_claimed_ats_score: Optional[float]
+    llm_claimed_bucket: Optional[str]
 
     # ── requirement-by-requirement proof (ATS Verification Layer v1) ──
     requirement_matches: List[RequirementMatch] = Field(default_factory=list)
