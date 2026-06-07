@@ -1,6 +1,7 @@
 import os
 import requests
 import json
+import asyncio
 
 def call_llm_raw(system_prompt: str, user_prompt: str, provider: str, model: str, max_tokens: int, temperature: float = 0.0) -> str:
     """
@@ -59,6 +60,68 @@ def _call_openai(model: str, system_prompt: str, user_prompt: str, max_tokens: i
     from openai import OpenAI
     client = OpenAI(api_key=api_key, base_url=base_url)
     completion = client.chat.completions.create(
+        model=model,
+        max_tokens=max_tokens,
+        temperature=temperature,
+        messages=[
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": user_prompt},
+        ],
+    )
+    return completion.choices[0].message.content
+
+
+async def call_llm_raw_async(system_prompt: str, user_prompt: str, provider: str, model: str, max_tokens: int, temperature: float = 0.0) -> str:
+    """Async version of call_llm_raw. Routes to async helpers for supported providers."""
+    provider = provider.lower()
+
+    if provider == "anthropic":
+        return await _call_anthropic_async(model, system_prompt, user_prompt, max_tokens, temperature)
+    elif provider == "openai":
+        return await _call_openai_async(model, system_prompt, user_prompt, max_tokens, temperature, base_url=None, api_key=os.getenv("OPENAI_API_KEY"))
+    elif provider == "deepseek":
+        api_key = os.getenv("DEEPSEEK_API_KEY")
+        return await _call_openai_async(model, system_prompt, user_prompt, max_tokens, temperature, base_url="https://api.deepseek.com", api_key=api_key)
+    elif provider == "qwen":
+        api_key = os.getenv("QWEN_API_KEY")
+        return await _call_openai_async(model, system_prompt, user_prompt, max_tokens, temperature, base_url="https://dashscope.aliyuncs.com/compatible-mode/v1", api_key=api_key)
+    elif provider == "ollama":
+        base_url = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434")
+        return await asyncio.get_event_loop().run_in_executor(None, lambda: _call_ollama(model, system_prompt, user_prompt, base_url, temperature))
+    elif provider in ["openai_compatible", "groq", "nvidia"]:
+        base_url = os.getenv("OPENAI_COMPATIBLE_BASE_URL")
+        api_key = os.getenv("OPENAI_COMPATIBLE_API_KEY") or os.getenv(f"{provider.upper()}_API_KEY")
+        if provider == "groq" and not base_url:
+            base_url = "https://api.groq.com/openai/v1"
+        if provider == "nvidia" and not base_url:
+            base_url = "https://integrate.api.nvidia.com/v1"
+        return await _call_openai_async(model, system_prompt, user_prompt, max_tokens, temperature, base_url=base_url, api_key=api_key)
+    else:
+        raise ValueError(f"Unsupported LLM provider: '{provider}'")
+
+
+async def _call_anthropic_async(model: str, system_prompt: str, user_prompt: str, max_tokens: int, temperature: float) -> str:
+    api_key = os.getenv("ANTHROPIC_API_KEY")
+    if not api_key:
+        raise ValueError("ANTHROPIC_API_KEY is not set.")
+    from anthropic import AsyncAnthropic
+    client = AsyncAnthropic(api_key=api_key)
+    response = await client.messages.create(
+        model=model,
+        max_tokens=max_tokens,
+        temperature=temperature,
+        system=system_prompt,
+        messages=[{"role": "user", "content": user_prompt}],
+    )
+    return response.content[0].text
+
+
+async def _call_openai_async(model: str, system_prompt: str, user_prompt: str, max_tokens: int, temperature: float, base_url: str = None, api_key: str = None) -> str:
+    if not api_key:
+        raise ValueError("API Key is missing for the requested OpenAI-compatible provider.")
+    from openai import AsyncOpenAI
+    client = AsyncOpenAI(api_key=api_key, base_url=base_url)
+    completion = await client.chat.completions.create(
         model=model,
         max_tokens=max_tokens,
         temperature=temperature,

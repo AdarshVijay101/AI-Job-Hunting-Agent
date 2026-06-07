@@ -16,7 +16,8 @@ from src.contracts.job_evaluation_contract import (
     LLMEvaluationResponse,
     build_computed_evaluation,
 )
-from src.llm.llm_client import call_llm_raw
+import asyncio
+from src.llm.llm_client import call_llm_raw_async
 from src.fetch.apify_client import fetch_jobs
 from src.pipeline.deduplicator import deduplicate
 from src.pipeline.inserter import insert_jobs
@@ -289,6 +290,92 @@ def save_valid_evaluation(supabase, job_id, run_id, provider, model_name, resume
     return eval_id
 
 
+# ─── Async evaluation coroutine ─────────────────────────────────────────────
+
+async def _evaluate_single_job_async(
+    job: dict,
+    supabase,
+    run_id: str,
+    provider: str,
+    model_name: str,
+    resume_id: str,
+    system_prompt: str,
+    max_tokens: int,
+    temperature: float,
+    stats: dict,
+    stats_lock: asyncio.Lock,
+    semaphore: asyncio.Semaphore,
+    stop_on_quota_error: bool = False,
+    quota_exhausted_flag: list = None,
+) -> None:
+    job_id = job["id"]
+    raw_response = None
+
+    async with semaphore:
+        if quota_exhausted_flag and quota_exhausted_flag[0]:
+            return
+        try:
+            t0 = datetime.now(timezone.utc)
+            user_prompt = build_user_prompt(job)
+            raw_response = await call_llm_raw_async(
+                system_prompt=system_prompt,
+                user_prompt=user_prompt,
+                provider=provider,
+                model=model_name,
+                max_tokens=max_tokens,
+                temperature=temperature,
+            )
+            elapsed = (datetime.now(timezone.utc) - t0).total_seconds()
+            print(f"  [{job.get('company_name')} | {job.get('job_title')}] LLM done in {elapsed:.1f}s")
+
+            try:
+                parsed_json = extract_json_object(raw_response)
+            except (json.JSONDecodeError, ValueError) as e:
+                save_failed_evaluation(supabase, job_id, run_id, provider, model_name, raw_response, "invalid_json", str(e))
+                print(f"  [{job.get('company_name')}] PARSE ERROR: {e}")
+                async with stats_lock:
+                    stats["parse_failed"] += 1
+                    stats["error"] += 1
+                return
+
+            try:
+                llm_resp = LLMEvaluationResponse.model_validate(parsed_json)
+            except ValidationError as e:
+                save_failed_evaluation(supabase, job_id, run_id, provider, model_name, raw_response, "schema_error", str(e))
+                print(f"  [{job.get('company_name')}] SCHEMA ERROR: {e}")
+                async with stats_lock:
+                    stats["schema_failed"] += 1
+                    stats["error"] += 1
+                return
+
+            decision_mode = os.getenv("ATS_DECISION_MODE", "practical").lower()
+            computed = build_computed_evaluation(llm_resp, mode=decision_mode)
+            save_valid_evaluation(supabase, job_id, run_id, provider, model_name, resume_id, raw_response, computed, parsed_json)
+
+            bucket_key = computed.final_bucket.lower()
+            print(f"  [{job.get('company_name')} | {job.get('job_title')}] → {computed.final_bucket} (score={computed.computed_ats_score})")
+            async with stats_lock:
+                stats["evaluated"] += 1
+                if bucket_key in stats:
+                    stats[bucket_key] += 1
+                if ATS_PROOF_LAYER_ENABLED and computed.requirement_matches:
+                    stats["proof_rows_inserted"] += len(computed.requirement_matches)
+
+        except Exception as e:
+            if stop_on_quota_error and is_quota_error(e):
+                if quota_exhausted_flag is not None:
+                    quota_exhausted_flag[0] = True
+                print(f"  [{job.get('company_name')}] QUOTA ERROR: {e}")
+            else:
+                if raw_response:
+                    save_failed_evaluation(supabase, job_id, run_id, provider, model_name, raw_response, "llm_error", str(e))
+                else:
+                    supabase.table("jobs").update({"agent_status": "error"}).eq("id", job_id).execute()
+                print(f"  [{job.get('company_name')}] ERROR: {e}")
+            async with stats_lock:
+                stats["error"] += 1
+
+
 # ─── Stages ─────────────────────────────────────────────────────────────
 
 def run_fetch_stage(config: dict) -> tuple[dict, list]:
@@ -364,73 +451,43 @@ def run_evaluation_stage(config: dict) -> tuple[dict, dict]:
 
     stats = {"qualified": 0, "ambiguous": 0, "disqualified": 0, "error": 0, "evaluated": 0, "parse_failed": 0, "schema_failed": 0, "proof_rows_inserted": 0}
     job_ids = [j["id"] for j in pending_jobs]
-    quota_exhausted = False
-    quota_error_message = ""
+    quota_exhausted_flag = [False]
     system_prompt = build_system_prompt(active_resume["resume_text"])
+    concurrency = llm_config.get("max_concurrent_evaluations", 5)
 
     try:
         supabase.table("jobs").update({"agent_status": "in_progress"}).in_("id", job_ids).execute()
-        batch_size = llm_config.get("batch_size", 5)
 
-        for i in range(0, len(pending_jobs), batch_size):
-            if quota_exhausted:
-                break
-            batch = pending_jobs[i : i + batch_size]
-            for job in batch:
-                job_id = job["id"]
-                raw_response = None
-                try:
-                    user_prompt = build_user_prompt(job)
-                    raw_response = call_llm_raw(
-                        system_prompt=system_prompt,
-                        user_prompt=user_prompt,
-                        provider=provider,
-                        model=model_name,
-                        max_tokens=max_tokens,
-                        temperature=temperature,
-                    )
+        print(f"  Evaluating {len(pending_jobs)} jobs (concurrency={concurrency})")
 
-                    try:
-                        parsed_json = extract_json_object(raw_response)
-                    except (json.JSONDecodeError, ValueError) as e:
-                        save_failed_evaluation(supabase, job_id, run_id, provider, model_name, raw_response, "invalid_json", str(e))
-                        stats["parse_failed"] += 1
-                        stats["error"] += 1
-                        continue
+        async def _run_batch():
+            lock = asyncio.Lock()
+            sem = asyncio.Semaphore(concurrency)
+            await asyncio.gather(*[
+                _evaluate_single_job_async(
+                    job=job,
+                    supabase=supabase,
+                    run_id=run_id,
+                    provider=provider,
+                    model_name=model_name,
+                    resume_id=active_resume["id"],
+                    system_prompt=system_prompt,
+                    max_tokens=max_tokens,
+                    temperature=temperature,
+                    stats=stats,
+                    stats_lock=lock,
+                    semaphore=sem,
+                    stop_on_quota_error=stop_on_quota_error,
+                    quota_exhausted_flag=quota_exhausted_flag,
+                )
+                for job in pending_jobs
+            ])
 
-                    try:
-                        llm_resp = LLMEvaluationResponse.model_validate(parsed_json)
-                    except ValidationError as e:
-                        save_failed_evaluation(supabase, job_id, run_id, provider, model_name, raw_response, "schema_error", str(e))
-                        stats["schema_failed"] += 1
-                        stats["error"] += 1
-                        continue
+        asyncio.run(_run_batch())
 
-                    decision_mode = os.getenv("ATS_DECISION_MODE", "practical").lower()
-                    computed = build_computed_evaluation(llm_resp, mode=decision_mode)
-                    eval_id = save_valid_evaluation(supabase, job_id, run_id, provider, model_name, active_resume["id"], raw_response, computed, parsed_json)
-
-                    stats["evaluated"] += 1
-                    bucket_key = computed.final_bucket.lower()
-                    if bucket_key in stats:
-                        stats[bucket_key] += 1
-                        
-                    if ATS_PROOF_LAYER_ENABLED and computed.requirement_matches:
-                        stats["proof_rows_inserted"] += len(computed.requirement_matches)
-
-                except Exception as e:
-                    if stop_on_quota_error and is_quota_error(e):
-                        quota_exhausted = True
-                        quota_error_message = f"LLM provider quota limit reached after {stats['evaluated']} evaluations"
-                        break
-                    else:
-                        if raw_response:
-                            save_failed_evaluation(supabase, job_id, run_id, provider, model_name, raw_response, "llm_error", str(e))
-                        else:
-                            supabase.table("jobs").update({"agent_status": "error"}).eq("id", job_id).execute()
-                        stats["error"] += 1
-
+        quota_exhausted = quota_exhausted_flag[0]
         if quota_exhausted:
+            quota_error_message = f"LLM provider quota limit reached after {stats['evaluated']} evaluations"
             supabase.table("jobs").update({"agent_status": "pending"}).in_("id", job_ids).eq("agent_status", "in_progress").execute()
             supabase.table("openclaw_agent_runs").update({"status": "failed", "error_message": quota_error_message, "evaluated_count": stats["evaluated"], "completed_at": datetime.now(timezone.utc).isoformat()}).eq("id", run_id).execute()
             return _build_stage_result("Evaluation", "warning", len(pending_jobs), stats["evaluated"], stats["error"], started_at, [quota_error_message]), stats

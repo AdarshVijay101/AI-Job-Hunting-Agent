@@ -5,8 +5,8 @@ llm:
   provider: "anthropic"
   model: "claude-sonnet-4-6"
   fit_threshold: 70
-  max_jobs_per_run: 5
-  batch_size: 5
+  max_jobs_per_run: 20
+  max_concurrent_evaluations: 5
   stop_on_quota_error: true
 
 exports:
