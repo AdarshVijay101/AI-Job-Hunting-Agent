@@ -241,7 +241,7 @@ After pre-filter: `discard` → `agent_status = 'skipped'`, `final_bucket = 'DIS
 ### OpenClaw evaluation flow (Team 2)
 
 1. Reads `v_openclaw_pending_jobs` (`prefilter_decision IN ('pass','ambiguous') AND agent_status = 'pending' AND jd IS NOT NULL`)
-2. Sends job JD + active resume to LLM → LLM returns structured JSON of requirement matches with evidence quotes
+2. Fires up to `max_concurrent_evaluations` LLM calls in parallel using `asyncio.gather` + `asyncio.Semaphore`. Each coroutine sends job JD + active resume to the LLM and awaits the structured JSON response.
 3. Pydantic validates JSON schema; malformed → marked `failed` (no DB corruption)
 4. Python engine computes `ats_score`, `final_bucket`, hard gate decision
 5. Explodes validated JSON into individual rows in `ats_requirement_matches`
@@ -252,6 +252,7 @@ After pre-filter: `discard` → `agent_status = 'skipped'`, `final_bucket = 'DIS
 - `config/profile.yaml` — eligibility flags; controls pre-filter rule activation
 - `config/agent.yaml` — Apify actor ID + run_input parameters
 - `config/phrase_lists.yaml` — phrase lists for FR-10/11/12; full phrases only, never single keywords
+- `config/openclaw.yaml` — OpenClaw scheduler config; key LLM settings: `max_jobs_per_run`, `max_concurrent_evaluations` (default 5), `stop_on_quota_error`
 
 ## Environment Variables
 
