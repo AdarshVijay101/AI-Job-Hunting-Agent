@@ -204,8 +204,8 @@ class LLMEvaluationResponse(BaseModel):
     recommended_next_action: str
 
     # ── LLM self-reported (debug only — never used for dashboard) ──
-    llm_claimed_ats_score: float = Field(..., ge=0, le=100)
-    llm_claimed_bucket: str
+    llm_claimed_ats_score: Optional[float] = Field(None, ge=0, le=100)
+    llm_claimed_bucket: Optional[str] = None
 
     # ── requirement-by-requirement proof (ATS Verification Layer v1) ──
     requirement_matches: List[LLMRequirementMatch] = Field(default_factory=list)
