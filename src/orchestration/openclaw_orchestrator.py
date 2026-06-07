@@ -85,6 +85,16 @@ The candidate's resume may contain a "PROFILE METADATA" header. You must respect
 - If Relocation Preference is "Limited" (e.g., specific states), only flag location conflict if the job is outside allowed states.
 - If relocation is not mentioned, do NOT assume the candidate is unwilling to relocate. Mark location as uncertain, NOT a hard gate, unless the JD explicitly says local-only/no relocation.
 
+WORK AUTHORIZATION RULES:
+The candidate's resume may contain a "Work Authorization" field in the PROFILE METADATA section. Use it as ground truth — do NOT infer visa status from university name, graduation year, or any other resume context.
+- OPT EAD / STEM OPT with Needs H-1B Sponsorship = No: Candidate is already authorized without H-1B. "No H-1B sponsorship" is NOT a conflict. "No OPT", "no STEM OPT", or "US citizen/permanent resident only" ARE hard gates.
+- OPT EAD / STEM OPT with Needs H-1B Sponsorship = Yes: Candidate requires H-1B sponsorship. "No H-1B sponsorship", "no sponsorship", "no OPT", "no STEM OPT", or "US citizen/permanent resident only" are ALL hard gates.
+- H-1B: Candidate requires employer H-1B sponsorship. "No sponsorship" or "no H-1B" phrases are hard gates.
+- Green Card / Permanent Resident: No sponsorship needed. "US citizen only" is a hard gate; "no sponsorship" is NOT.
+- US Citizen: No restrictions. No work authorization hard gates apply.
+- TN Visa: Authorized to work without H-1B. Similar rules to OPT — "no TN" or "US citizen/PR only" are hard gates.
+- If no Work Authorization field is present: set sponsorship_conflict based on evidence only; do NOT assume a conflict from university or student status alone.
+
 SKILL ANALYSIS (arrays of strings):
 - matched_required_skills: Skills from the JD "required" section that the candidate demonstrably has.
 - missing_required_skills: Skills from the JD "required" section that the candidate lacks or has no evidence of.
