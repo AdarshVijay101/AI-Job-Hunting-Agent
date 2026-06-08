@@ -83,6 +83,21 @@ Split into two calls:
 
 ## Summary Table
 
+---
+
+## Pipeline
+
+### 8. Normalise `posted_at` into a Proper Date Column
+**What:** `posted_at` is currently stored as raw text from Apify (inconsistent formats: `"2 days ago"`, `"June 3"`, `"2026-05-28"`). This prevents reliable sorting by actual posting date. Normalising it to a `date` or `timestamptz` column during insert would allow the pending jobs queue to prioritise truly fresh postings over recently-fetched-but-old ones.
+
+**Impact:** Medium — improves job freshness ordering; currently we sort by `date_added` (fetch time) as a proxy, which is good enough but not exact when Apify occasionally surfaces older listings.
+
+**Effort:** Medium — requires a new migration, normalisation logic in the inserter, and handling the variety of date string formats Apify returns per source.
+
+---
+
+## Summary Table
+
 | # | Improvement | Impact | Effort | Type |
 |---|---|---|---|---|
 | 1 | Prompt caching | High | Low | Cost |
@@ -92,3 +107,4 @@ Split into two calls:
 | 5 | Per-job retry on schema failure | Medium | Low | Reliability |
 | 6 | Two-pass requirement extraction | Medium | High | Quality |
 | 7 | Chain-of-thought for hard gates | Medium | Low | Quality |
+| 8 | Normalise posted_at to date column | Medium | Medium | Pipeline |
