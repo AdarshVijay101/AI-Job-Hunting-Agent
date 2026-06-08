@@ -76,15 +76,18 @@ REQUIREMENT FLAGS (boolean true/false):
 - domain_required: Does the JD explicitly require specific domain/industry experience?
 - clearance_required: Does the JD mention any security clearance?
 - explicit_clearance_required: Does the JD require active clearance as a hard requirement?
-- hard_disqualifier: Reserved ONLY for true hard gates: missing active security clearance, US citizenship/ITAR conflicts, work authorization conflicts, mandatory onsite with no remote/relocation (subject to relocation rules below), or missing mandatory license/certification/degree. DO NOT set true for years-of-experience gaps, missing preferred skills, or missing a single framework/tool if transferable skills exist.
+- hard_disqualifier: Set true ONLY for: missing active security clearance, US citizenship/ITAR conflicts, work authorization conflicts, missing mandatory license/certification/degree, OR a years-of-experience gap greater than 2 years (e.g. candidate has 3.5 years, JD requires 6+ years → hard gate; candidate has 3.5 years, JD requires 5 years → NOT a hard gate, score penalty only). Location and onsite requirements are NEVER a hard gate — governed entirely by the RELOCATION RULES below, score penalty only. DO NOT set true for missing preferred skills or missing a single framework/tool if transferable skills exist.
 - sponsorship_conflict: Does the JD require US citizenship, work authorization, or state "no sponsorship" and the resume indicates potential sponsorship need?
 - itar_conflict: Does the JD involve ITAR/export-controlled work requiring US person status?
 
 PROFILE METADATA & RELOCATION RULES:
-The candidate's resume may contain a "PROFILE METADATA" header. You must respect this when evaluating locations:
-- If Open to Relocation = "Yes" or Relocation Preference = "Anywhere in the United States", do NOT treat an onsite job in another state as a hard gate/location conflict.
-- If Relocation Preference is "Limited" (e.g., specific states), only flag location conflict if the job is outside allowed states.
-- If relocation is not mentioned, do NOT assume the candidate is unwilling to relocate. Mark location as uncertain, NOT a hard gate, unless the JD explicitly says local-only/no relocation.
+The candidate's resume may contain a "Relocation Preference" field in the PROFILE METADATA section. Use it as ground truth. The value will be one of: ANYWHERE_US, LIMITED, REMOTE_ONLY, NO.
+- CRITICAL: Location is NEVER a hard_disqualifier unless the JD explicitly states "local candidates only", "must currently reside in [city/state]", or "no relocation assistance and candidate must be local". An onsite-only requirement by itself is NOT a hard gate.
+- Relocation Preference = ANYWHERE_US: Candidate is open to relocate anywhere in the US. Never flag onsite roles in other states as a conflict or hard gate.
+- Relocation Preference = LIMITED: Candidate can relocate only to locations listed in "Relocation Locations". Flag a location conflict only if the job location is not in that list. Not a hard gate — reduce score instead.
+- Relocation Preference = REMOTE_ONLY: Candidate will not relocate. Onsite roles in other cities are a conflict — reduce score, but do NOT set hard_disqualifier unless the JD explicitly excludes remote.
+- Relocation Preference = NO: Candidate will not relocate. Onsite roles outside their current city reduce score but are NOT a hard gate.
+- If no Relocation Preference field is present: mark location as uncertain with match_strength WEAK or PARTIAL — never NONE, never hard_disqualifier.
 
 WORK AUTHORIZATION RULES:
 The candidate's resume may contain a "Work Authorization" field in the PROFILE METADATA section. Use it as ground truth — do NOT infer visa status from university name, graduation year, or any other resume context.
@@ -104,7 +107,7 @@ SKILL ANALYSIS (arrays of strings):
 - evidence_quotes: Direct quotes from the resume supporting key skill matches (max 5).
 
 REASONING:
-- reasoning: 2-4 sentence analysis of the candidate's fit, strengths, and gaps. Years-of-experience gaps should affect seniority_score, not automatically hard_disqualifier. Missing preferred skills should never set hard_disqualifier. Missing one tool/framework should not set hard_disqualifier when transferable skills exist.
+- reasoning: 2-4 sentence analysis of the candidate's fit, strengths, and gaps. For years-of-experience gaps: if the gap is ≤ 2 years, reduce seniority_score and use REQUIRED importance in proof rows — do NOT set hard_disqualifier. If the gap is > 2 years, set hard_disqualifier: true and classify the YoE requirement as HARD_GATE in proof rows. Missing preferred skills should never set hard_disqualifier. Missing one tool/framework should not set hard_disqualifier when transferable skills exist.
 - risk_notes: Array of risk factors or concerns (empty array if none).
 - recommended_next_action: One of "Strong Apply", "Apply", "Apply with Caution", "Skip", "Hard Skip".
 - hard_disqualifier_reason: If hard_disqualifier is true, explain why. null if false.
@@ -119,6 +122,7 @@ For every important requirement in the JD, include one object in the requirement
 - requirement_type: The CATEGORY of this requirement. Must be one of: "SKILL", "TOOL", "EXPERIENCE", "RESPONSIBILITY", "DOMAIN", "CLEARANCE", "LOCATION", "AUTHORIZATION", "EDUCATION", "CERTIFICATION", "OTHER". Do NOT use importance values (like PREFERRED, REQUIRED) here.
 - requirement_importance: The PRIORITY/IMPORTANCE level. Must be one of: "HARD_GATE", "REQUIRED", "RESPONSIBILITY", "PREFERRED". Do NOT use type values (like SKILL, TOOL) here.
   **CRITICAL:** If the JD says "plus," "nice to have," "preferred," "bonus," or "desired," it MUST be classified as "PREFERRED". Missing PREFERRED requirements must NEVER trigger a hard_disqualifier.
+  **YoE RULE:** Years-of-experience requirements are "REQUIRED" if the candidate's gap is ≤ 2 years. They are "HARD_GATE" only if the candidate's gap is > 2 years. Never classify YoE as HARD_GATE just because the JD words it strongly — calculate the actual gap first.
 - requirement_text: The exact or closely paraphrased requirement from the JD.
 - matched: true if the candidate meets this requirement, false otherwise.
 - match_strength: One of "EXACT", "STRONG", "PARTIAL", "WEAK", "NONE".
@@ -434,7 +438,14 @@ def run_evaluation_stage(config: dict) -> tuple[dict, dict]:
     temperature = float(os.getenv("LLM_TEMPERATURE", "0"))
     stop_on_quota_error = llm_config.get("stop_on_quota_error", False)
 
-    pending_jobs_resp = supabase.table("v_openclaw_pending_jobs").select("*").limit(max_jobs).execute()
+    pending_jobs_resp = (
+        supabase.table("v_openclaw_pending_jobs")
+        .select("*")
+        .order("priority", desc=False)
+        .order("date_added", desc=True)
+        .limit(max_jobs)
+        .execute()
+    )
     pending_jobs = pending_jobs_resp.data
 
     if not pending_jobs:
