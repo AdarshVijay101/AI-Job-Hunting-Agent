@@ -3,7 +3,7 @@
 import { useState } from 'react'
 import {
   assembleResumeText, validateResumeFields, fieldsFromResume, EMPTY_FIELDS,
-  AUTH_STATUS_OPTIONS,
+  AUTH_STATUS_OPTIONS, RELOCATION_OPTIONS, needsSponsorshipField,
   type ResumeVersion, type ResumeFields,
 } from '@/lib/utils/resume'
 
@@ -119,22 +119,43 @@ export function ResumeForm({ resume, onSuccess, onCancel }: Props) {
         <input className={INPUT_CLS} placeholder="e.g. Software Engineer" value={fields.target_role} onChange={e => set('target_role', e.target.value)} />
       </Field>
 
-      <Field label="Current Location">
+      <Field label="Current Location" required error={errors.current_location}>
         <input className={INPUT_CLS} placeholder="e.g. Austin, TX" value={fields.current_location} onChange={e => set('current_location', e.target.value)} />
       </Field>
 
-      <Field label="Relocation Preferences">
-        <input className={INPUT_CLS} placeholder="e.g. Open to remote or relocation to NYC, SF" value={fields.relocation_preference} onChange={e => set('relocation_preference', e.target.value)} />
-      </Field>
+      <div className="rounded border border-zinc-700 px-3 py-3 space-y-3">
+        <p className="text-xs font-medium text-zinc-300">Relocation <span className="text-red-400">*</span></p>
+        <p className="text-xs text-zinc-500">Used by the AI as ground truth — prevents incorrect location conflict judgements.</p>
+        <Field label="Preference" required error={errors.relocation_preference}>
+          <select className={INPUT_CLS} value={fields.relocation_preference} onChange={e => set('relocation_preference', e.target.value)}>
+            <option value="">— select —</option>
+            {RELOCATION_OPTIONS.map(o => (
+              <option key={o.value} value={o.value}>{o.label}</option>
+            ))}
+          </select>
+        </Field>
+        {fields.relocation_preference === 'LIMITED' && (
+          <Field label="Allowed Locations" required error={errors.relocation_notes}>
+            <input className={INPUT_CLS} placeholder="e.g. FL, GA, TX" value={fields.relocation_notes} onChange={e => set('relocation_notes', e.target.value)} />
+          </Field>
+        )}
+      </div>
 
       <div className="rounded border border-zinc-700 px-3 py-3 space-y-3">
-        <p className="text-xs font-medium text-zinc-300">Work Authorization</p>
+        <p className="text-xs font-medium text-zinc-300">Work Authorization <span className="text-red-400">*</span></p>
         <p className="text-xs text-zinc-500">Used by the AI as ground truth — prevents incorrect sponsorship conflict judgements.</p>
-        <Field label="Status">
+        <Field label="Status" required error={errors.auth_status}>
           <select
             className={INPUT_CLS}
             value={fields.auth_status}
-            onChange={e => set('auth_status', e.target.value)}
+            onChange={e => {
+              const val = e.target.value
+              setFields(f => ({
+                ...f,
+                auth_status: val,
+                auth_needs_sponsorship: needsSponsorshipField(val) ? f.auth_needs_sponsorship : false,
+              }))
+            }}
           >
             <option value="">Select status…</option>
             {AUTH_STATUS_OPTIONS.map(o => (
@@ -142,19 +163,21 @@ export function ResumeForm({ resume, onSuccess, onCancel }: Props) {
             ))}
           </select>
         </Field>
-        <div className="flex items-start gap-2">
-          <input
-            id="auth_needs_sponsorship"
-            type="checkbox"
-            checked={fields.auth_needs_sponsorship}
-            onChange={e => setFields(f => ({ ...f, auth_needs_sponsorship: e.target.checked }))}
-            className="mt-0.5 h-3.5 w-3.5 rounded border-zinc-600 bg-zinc-800 accent-indigo-500"
-          />
-          <label htmlFor="auth_needs_sponsorship" className="text-xs text-zinc-400 leading-tight cursor-pointer">
-            I need employer H-1B sponsorship
-            <span className="block text-zinc-600 mt-0.5">Check this if you are approaching end of STEM OPT or otherwise need H-1B to continue working.</span>
-          </label>
-        </div>
+        {needsSponsorshipField(fields.auth_status) && (
+          <div className="flex items-start gap-2">
+            <input
+              id="auth_needs_sponsorship"
+              type="checkbox"
+              checked={fields.auth_needs_sponsorship}
+              onChange={e => setFields(f => ({ ...f, auth_needs_sponsorship: e.target.checked }))}
+              className="mt-0.5 h-3.5 w-3.5 rounded border-zinc-600 bg-zinc-800 accent-indigo-500"
+            />
+            <label htmlFor="auth_needs_sponsorship" className="text-xs text-zinc-400 leading-tight cursor-pointer">
+              I need employer H-1B sponsorship
+              <span className="block text-zinc-600 mt-0.5">Check this if you are approaching end of STEM OPT or otherwise need H-1B to continue working.</span>
+            </label>
+          </div>
+        )}
         <Field label="Notes">
           <input
             className={INPUT_CLS}

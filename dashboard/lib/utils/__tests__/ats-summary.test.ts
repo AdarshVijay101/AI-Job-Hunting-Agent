@@ -34,6 +34,7 @@ const makeRow = (
   required_matched_rows: 5,
   preferred_rows:      3,
   preferred_matched_rows: 2,
+  model_name:             null,
   ...overrides,
 })
 

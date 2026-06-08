@@ -7,7 +7,7 @@ import { SlidePanel } from '@/components/ui/SlidePanel'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { ResumeForm } from '@/components/resumes/ResumeForm'
 import { formatDate } from '@/lib/utils/transforms'
-import { AUTH_STATUS_OPTIONS } from '@/lib/utils/resume'
+import { AUTH_STATUS_OPTIONS, RELOCATION_OPTIONS } from '@/lib/utils/resume'
 import type { ResumeVersion } from '@/lib/utils/resume'
 
 interface Props {
@@ -25,7 +25,8 @@ function ResumeDetail({ r }: { r: ResumeVersion }) {
     { label: 'GitHub',      value: r.github_url },
     { label: 'Target Role',  value: r.target_role },
     { label: 'Location',     value: r.current_location },
-    { label: 'Relocation',   value: r.relocation_preference },
+    { label: 'Relocation',   value: r.relocation_preference ? (RELOCATION_OPTIONS.find(o => o.value === r.relocation_preference)?.label ?? r.relocation_preference) : null },
+    { label: 'Rel. Locations', value: r.relocation_preference === 'LIMITED' ? (r.relocation_notes ?? null) : null },
     { label: 'Work Auth',    value: r.work_authorization ? (AUTH_STATUS_OPTIONS.find(o => o.value === r.work_authorization!.status)?.label ?? r.work_authorization.status) : null },
     { label: 'H-1B Needed',  value: r.work_authorization ? (r.work_authorization.needs_sponsorship ? 'Yes' : 'No') : null },
     { label: 'Auth Notes',   value: r.work_authorization?.notes ?? null },
