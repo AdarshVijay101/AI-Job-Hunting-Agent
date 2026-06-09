@@ -86,6 +86,31 @@ class LLMRequirementMatch(BaseModel):
 
     @model_validator(mode="before")
     @classmethod
+    def coerce_matched_boolean(cls, values):
+        """Fix LLM confusion where a match_strength string lands in matched.
+
+        e.g. matched="PARTIAL" → matched=True, and backfill match_strength if missing.
+        NONE → False; any other strength value → True.
+        """
+        if not isinstance(values, dict):
+            return values
+
+        matched = values.get("matched")
+        if isinstance(matched, str):
+            upper = matched.upper()
+            if upper in MATCH_STRENGTHS:
+                values["matched"] = upper != "NONE"
+                if not values.get("match_strength"):
+                    values["match_strength"] = upper
+            elif upper in ("TRUE", "YES"):
+                values["matched"] = True
+            elif upper in ("FALSE", "NO"):
+                values["matched"] = False
+
+        return values
+
+    @model_validator(mode="before")
+    @classmethod
     def sanitize_swapped_type_importance(cls, values):
         """Fix LLM confusion where importance values land in requirement_type.
 

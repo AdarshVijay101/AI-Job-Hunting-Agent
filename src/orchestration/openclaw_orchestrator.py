@@ -62,6 +62,49 @@ def extract_json_object(raw_text: str) -> dict:
     raise json.JSONDecodeError("No JSON object found in LLM output", text, 0)
 
 
+def flatten_llm_json(d: dict) -> dict:
+    """Lift nested sections the LLM groups by prompt section headers to top level.
+
+    Some models wrap fields in objects keyed by the section name from the prompt
+    (e.g. "requirement_flags", "skill_analysis"). This normalises them back to
+    the flat structure Pydantic expects.
+    """
+    result = dict(d)
+
+    # Lift boolean gate flags
+    if "requirement_flags" in result and isinstance(result["requirement_flags"], dict):
+        for k, v in result.pop("requirement_flags").items():
+            if k not in result:
+                result[k] = v
+
+    # Lift skill arrays
+    if "skill_analysis" in result and isinstance(result["skill_analysis"], dict):
+        for k, v in result.pop("skill_analysis").items():
+            if k not in result:
+                result[k] = v
+
+    # Lift self-assessment; also remap "bucket" → "llm_claimed_bucket"
+    if "self_assessment" in result and isinstance(result["self_assessment"], dict):
+        sa = result.pop("self_assessment")
+        for k, v in sa.items():
+            canonical = "llm_claimed_bucket" if k == "bucket" else k
+            if canonical not in result:
+                result[canonical] = v
+
+    # Lift reasoning object (model wraps reasoning string + risk_notes + recommended_next_action)
+    if "reasoning" in result and isinstance(result["reasoning"], dict):
+        rd = result.pop("reasoning")
+        for k, v in rd.items():
+            if k not in result:
+                result[k] = v
+
+    # Drop keys that are not part of the output schema
+    for drop_key in ("profile_metadata", "work_authorization"):
+        result.pop(drop_key, None)
+
+    return result
+
+
 def build_system_prompt(resume_text: str) -> str:
     return f"""You are an expert technical recruiter and hiring manager conducting a detailed JD-to-resume match evaluation.
 
@@ -149,14 +192,42 @@ PROOF RULES:
 - You provide structured evidence only. Python computes the final ATS score, decision, and per-requirement points.
 - Do NOT include score_awarded or max_score in your output. Python computes these fields.
 
+OUTPUT JSON SCHEMA — copy this exact flat structure. Do NOT nest fields under section headings:
+{{
+  "tech_stack_score": 0,
+  "seniority_score": 0,
+  "domain_score": 0,
+  "clearance_score": 0,
+  "overall_fit_score": 0,
+  "domain_required": false,
+  "clearance_required": false,
+  "explicit_clearance_required": false,
+  "hard_disqualifier": false,
+  "hard_disqualifier_reason": null,
+  "sponsorship_conflict": false,
+  "itar_conflict": false,
+  "matched_required_skills": [],
+  "missing_required_skills": [],
+  "matched_preferred_skills": [],
+  "missing_preferred_skills": [],
+  "evidence_quotes": [],
+  "reasoning": "",
+  "risk_notes": [],
+  "recommended_next_action": "",
+  "llm_claimed_ats_score": 0,
+  "llm_claimed_bucket": "",
+  "requirement_matches": []
+}}
+
 CRITICAL OUTPUT RULES:
 1. Output ONLY a single valid raw JSON object.
 2. Do NOT wrap in markdown code fences (no ```json).
 3. Do NOT include any text before or after the JSON.
 4. All scores must be integers 0-100.
 5. All boolean fields must be true or false (not strings).
-6. Do NOT add any fields not listed above. Extra fields will cause a validation error.
-7. The requirement_matches array must be included (can be empty if no requirements found).
+6. Do NOT nest fields — every key above must appear at the top level of the JSON object. Do NOT create wrapper objects like "requirement_flags", "skill_analysis", "self_assessment", or "reasoning" as object keys.
+7. Do NOT add any fields not listed in the schema above. Extra fields will cause a validation error.
+8. The requirement_matches array must be included (can be empty if no requirements found).
 
 Candidate Resume:
 {resume_text}"""
@@ -343,7 +414,7 @@ async def _evaluate_single_job_async(
                 return
 
             try:
-                llm_resp = LLMEvaluationResponse.model_validate(parsed_json)
+                llm_resp = LLMEvaluationResponse.model_validate(flatten_llm_json(parsed_json))
             except ValidationError as e:
                 save_failed_evaluation(supabase, job_id, run_id, provider, model_name, raw_response, "schema_error", str(e))
                 print(f"  [{job.get('company_name')}] SCHEMA ERROR: {e}")
