@@ -61,9 +61,23 @@ async function fetchAllJobs(): Promise<AllJob[]> {
   }) as AllJob[]
 }
 
-export default async function JobsPage() {
+export default async function JobsPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const jobs = await fetchAllJobs()
   const sources = [...new Set(jobs.map(j => j.source).filter(Boolean))].sort() as string[]
+  const p = await searchParams
+  const sp = (k: string) => (Array.isArray(p[k]) ? p[k][0] : p[k]) as string | undefined
+
+  const initialFilters: import('@/lib/utils/jobs').AllJobFilters = {
+    company:           sp('company'),
+    source:            sp('source'),
+    prefilterDecision: sp('prefilter'),
+    agentStatus:       sp('agent'),
+    finalBucket:       sp('bucket'),
+    postedFrom:        sp('posted_from'),
+    postedTo:          sp('posted_to'),
+    addedFrom:         sp('added_from'),
+    addedTo:           sp('added_to'),
+  }
 
   return (
     <>
@@ -71,7 +85,7 @@ export default async function JobsPage() {
         title="All Jobs"
         description="Every posting in the pipeline with full filter controls."
       />
-      <JobsTable jobs={jobs} sources={sources} />
+      <JobsTable jobs={jobs} sources={sources} initialFilters={initialFilters} />
     </>
   )
 }

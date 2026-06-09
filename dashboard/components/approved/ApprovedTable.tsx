@@ -1,6 +1,7 @@
 'use client'
 
-import { useState, useMemo } from 'react'
+import { useState, useMemo, useEffect } from 'react'
+import { useRouter, usePathname } from 'next/navigation'
 import { ExternalLink, ChevronUp, ChevronDown, ChevronsUpDown, Download } from 'lucide-react'
 import { SlidePanel } from '@/components/ui/SlidePanel'
 import { Badge } from '@/components/ui/Badge'
@@ -12,12 +13,13 @@ import {
   filterApprovedJobs, sortApprovedJobs,
   type ApprovedJob, type ApprovedFilters, type SortColumn, type SortDir,
 } from '@/lib/utils/approved'
-import { formatScore, formatDate } from '@/lib/utils/transforms'
+import { formatScore, formatDate, formatDateIso } from '@/lib/utils/transforms'
 import { exportToCsv } from '@/lib/utils/export'
 
 interface Props {
   jobs: ApprovedJob[]
   sources: string[]
+  initialFilters?: ApprovedFilters
 }
 
 function ScoreBar({ label, value }: { label: string; value: number | null }) {
@@ -170,8 +172,10 @@ function SortIcon({ column, sortCol, sortDir }: { column: SortColumn | null; sor
     : <ChevronDown size={12} className="text-indigo-400" />
 }
 
-export function ApprovedTable({ jobs, sources }: Props) {
-  const [filters, setFilters]         = useState<ApprovedFilters>({})
+export function ApprovedTable({ jobs, sources, initialFilters = {} }: Props) {
+  const router   = useRouter()
+  const pathname = usePathname()
+  const [filters, setFilters]         = useState<ApprovedFilters>(initialFilters)
   const [page, setPage]               = useState(1)
   const [pageSize, setPageSize]       = useState(20)
   const [selected, setSelected]       = useState<ApprovedJob | null>(null)
@@ -188,6 +192,19 @@ export function ApprovedTable({ jobs, sources }: Props) {
     () => filtered.slice((page - 1) * pageSize, page * pageSize),
     [filtered, page, pageSize]
   )
+
+  useEffect(() => {
+    const p = new URLSearchParams()
+    if (filters.search)         p.set('search',       filters.search)
+    if (filters.source)         p.set('source',       filters.source)
+    if (filters.decision)       p.set('decision',     filters.decision)
+    if (filters.evaluatedFrom)  p.set('eval_from',    filters.evaluatedFrom)
+    if (filters.evaluatedTo)    p.set('eval_to',      filters.evaluatedTo)
+    if (filters.postedFrom)     p.set('posted_from',  filters.postedFrom)
+    if (filters.postedTo)       p.set('posted_to',    filters.postedTo)
+    const qs = p.toString()
+    router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false })
+  }, [filters, pathname, router])
 
   function updateFilters(updater: (f: ApprovedFilters) => ApprovedFilters) {
     setFilters(updater)
@@ -209,8 +226,8 @@ export function ApprovedTable({ jobs, sources }: Props) {
       { header: 'Source',    value: r => r.source },
       { header: 'Score',     value: r => r.ats_score.toString() },
       { header: 'Decision',  value: r => r.decision },
-      { header: 'Posted',    value: r => formatDate(r.posted_at) },
-      { header: 'Evaluated', value: r => formatDate(r.evaluated_at) },
+      { header: 'Posted',    value: r => formatDateIso(r.posted_at) },
+      { header: 'Evaluated', value: r => formatDateIso(r.evaluated_at) },
       { header: 'Link',      value: r => r.listing_link ?? '' },
     ], 'approved-jobs.csv')
   }

@@ -26,9 +26,21 @@ async function fetchApprovedJobs(): Promise<ApprovedJob[]> {
   })) as ApprovedJob[]
 }
 
-export default async function ApprovedPage() {
+export default async function ApprovedPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const jobs = await fetchApprovedJobs()
   const sources = [...new Set(jobs.map(j => j.source).filter(Boolean))].sort() as string[]
+  const p = await searchParams
+  const sp = (k: string) => (Array.isArray(p[k]) ? p[k][0] : p[k]) as string | undefined
+
+  const initialFilters: import('@/lib/utils/approved').ApprovedFilters = {
+    search:         sp('search'),
+    source:         sp('source'),
+    decision:       sp('decision'),
+    evaluatedFrom:  sp('eval_from'),
+    evaluatedTo:    sp('eval_to'),
+    postedFrom:     sp('posted_from'),
+    postedTo:       sp('posted_to'),
+  }
 
   return (
     <>
@@ -36,7 +48,7 @@ export default async function ApprovedPage() {
         title="Approved Jobs"
         description="Ranked QUALIFIED and AMBIGUOUS postings from the agent."
       />
-      <ApprovedTable jobs={jobs} sources={sources} />
+      <ApprovedTable jobs={jobs} sources={sources} initialFilters={initialFilters} />
     </>
   )
 }

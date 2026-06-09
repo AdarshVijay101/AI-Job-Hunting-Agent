@@ -26,3 +26,11 @@ export function formatDate(dateStr: string | null | undefined): string {
     timeZone: 'UTC',
   })
 }
+
+// ISO format for CSV exports so spreadsheet tools parse dates correctly
+export function formatDateIso(dateStr: string | null | undefined): string {
+  if (!dateStr) return ''
+  const d = new Date(dateStr)
+  if (isNaN(d.getTime())) return dateStr  // unparseable raw value passes through
+  return d.toISOString().slice(0, 19)     // 2026-06-08T19:36:56
+}

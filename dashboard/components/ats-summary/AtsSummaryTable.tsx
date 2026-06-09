@@ -1,6 +1,7 @@
 'use client'
 
-import { useState, useMemo } from 'react'
+import { useState, useMemo, useEffect } from 'react'
+import { useRouter, usePathname } from 'next/navigation'
 import { ChevronUp, ChevronDown, ChevronsUpDown, ExternalLink, Download } from 'lucide-react'
 import { Badge } from '@/components/ui/Badge'
 import { EmptyState } from '@/components/ui/EmptyState'
@@ -15,11 +16,12 @@ import {
   type AtsSummarySortColumn,
   type SortDir,
 } from '@/lib/utils/ats-summary'
-import { formatScore, formatDate } from '@/lib/utils/transforms'
+import { formatScore, formatDate, formatDateIso } from '@/lib/utils/transforms'
 import { exportToCsv } from '@/lib/utils/export'
 
 interface Props {
   rows: AtsSummaryRow[]
+  initialFilters?: AtsSummaryFilters
 }
 
 const COLUMNS: { key: AtsSummarySortColumn | null; label: string }[] = [
@@ -50,8 +52,10 @@ function SortIcon({
     : <ChevronDown size={12} className="text-indigo-400" />
 }
 
-export function AtsSummaryTable({ rows }: Props) {
-  const [filters, setFilters]       = useState<AtsSummaryFilters>({})
+export function AtsSummaryTable({ rows, initialFilters = {} }: Props) {
+  const router   = useRouter()
+  const pathname = usePathname()
+  const [filters, setFilters]       = useState<AtsSummaryFilters>(initialFilters)
   const [page, setPage]             = useState(1)
   const [pageSize, setPageSize]     = useState(20)
   const [selectedId, setSelectedId] = useState<string | null>(null)
@@ -67,6 +71,16 @@ export function AtsSummaryTable({ rows }: Props) {
     () => filtered.slice((page - 1) * pageSize, page * pageSize),
     [filtered, page, pageSize]
   )
+
+  useEffect(() => {
+    const p = new URLSearchParams()
+    if (filters.search)   p.set('search',   filters.search)
+    if (filters.decision) p.set('decision', filters.decision)
+    if (filters.dateFrom) p.set('from',     filters.dateFrom)
+    if (filters.dateTo)   p.set('to',       filters.dateTo)
+    const qs = p.toString()
+    router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false })
+  }, [filters, pathname, router])
 
   function updateFilters(updater: (f: AtsSummaryFilters) => AtsSummaryFilters) {
     setFilters(updater)
@@ -96,7 +110,8 @@ export function AtsSummaryTable({ rows }: Props) {
       { header: 'Gaps',             value: r => r.missing_rows.toString() },
       { header: 'Hard Gate Failed', value: r => r.hard_gate_failed_rows.toString() },
       { header: 'Model',            value: r => r.model_name ?? '' },
-      { header: 'Evaluated',        value: r => formatDate(r.evaluated_at) },
+      { header: 'Evaluated',        value: r => formatDateIso(r.evaluated_at) },
+      { header: 'Link',             value: r => r.listing_link ?? '' },
     ], 'ats-summary.csv')
   }
 

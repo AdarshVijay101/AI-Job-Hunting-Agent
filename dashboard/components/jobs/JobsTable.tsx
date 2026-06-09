@@ -1,6 +1,7 @@
 'use client'
 
-import { useState, useMemo } from 'react'
+import { useState, useMemo, useEffect } from 'react'
+import { useRouter, usePathname } from 'next/navigation'
 import { ChevronUp, ChevronDown, ChevronsUpDown, Download } from 'lucide-react'
 import { SlidePanel } from '@/components/ui/SlidePanel'
 import { Badge } from '@/components/ui/Badge'
@@ -11,7 +12,7 @@ import {
   filterAllJobs, sortAllJobs,
   type AllJob, type AllJobFilters, type AllJobSortColumn, type AllJobSortDir,
 } from '@/lib/utils/jobs'
-import { formatScore, formatDate } from '@/lib/utils/transforms'
+import { formatScore, formatDate, formatDateIso } from '@/lib/utils/transforms'
 import { exportToCsv } from '@/lib/utils/export'
 
 function ScoreBar({ label, value }: { label: string; value: number | null }) {
@@ -43,6 +44,7 @@ function StringList({ items, emptyText }: { items: string[] | null; emptyText: s
 interface Props {
   jobs: AllJob[]
   sources: string[]
+  initialFilters?: AllJobFilters
 }
 
 const COLUMNS: { key: AllJobSortColumn | null; label: string }[] = [
@@ -202,8 +204,10 @@ function JobDetail({ job }: { job: AllJob }) {
   )
 }
 
-export function JobsTable({ jobs, sources }: Props) {
-  const [filters, setFilters]   = useState<AllJobFilters>({})
+export function JobsTable({ jobs, sources, initialFilters = {} }: Props) {
+  const router   = useRouter()
+  const pathname = usePathname()
+  const [filters, setFilters]   = useState<AllJobFilters>(initialFilters)
   const [page, setPage]         = useState(1)
   const [pageSize, setPageSize] = useState(20)
   const [selected, setSelected] = useState<AllJob | null>(null)
@@ -219,6 +223,21 @@ export function JobsTable({ jobs, sources }: Props) {
     () => filtered.slice((page - 1) * pageSize, page * pageSize),
     [filtered, page, pageSize]
   )
+
+  useEffect(() => {
+    const p = new URLSearchParams()
+    if (filters.company)           p.set('company',      filters.company)
+    if (filters.source)            p.set('source',       filters.source)
+    if (filters.prefilterDecision) p.set('prefilter',    filters.prefilterDecision)
+    if (filters.agentStatus)       p.set('agent',        filters.agentStatus)
+    if (filters.finalBucket)       p.set('bucket',       filters.finalBucket)
+    if (filters.postedFrom)        p.set('posted_from',  filters.postedFrom)
+    if (filters.postedTo)          p.set('posted_to',    filters.postedTo)
+    if (filters.addedFrom)         p.set('added_from',   filters.addedFrom)
+    if (filters.addedTo)           p.set('added_to',     filters.addedTo)
+    const qs = p.toString()
+    router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false })
+  }, [filters, pathname, router])
 
   function updateFilters(updater: (f: AllJobFilters) => AllJobFilters) {
     setFilters(updater)
@@ -242,8 +261,9 @@ export function JobsTable({ jobs, sources }: Props) {
       { header: 'Agent',      value: r => r.agent_status },
       { header: 'Bucket',     value: r => r.final_bucket ?? '' },
       { header: 'Score',      value: r => r.latest_ats_score != null ? r.latest_ats_score.toString() : '' },
-      { header: 'Posted',     value: r => formatDate(r.posted_at) },
-      { header: 'Date Added', value: r => formatDate(r.date_added) },
+      { header: 'Posted',     value: r => formatDateIso(r.posted_at) },
+      { header: 'Date Added', value: r => formatDateIso(r.date_added) },
+      { header: 'Link',       value: r => r.listing_link ?? '' },
     ], 'all-jobs.csv')
   }
 
