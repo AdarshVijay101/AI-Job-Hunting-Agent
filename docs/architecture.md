@@ -18,11 +18,13 @@ The OpenClaw ATS Engine is a pipeline that processes raw job descriptions from A
              ├── 3. Insert (to Supabase jobs table)
              ├── 4. Pre-filter (discard obvious mismatches)
              │
-             ├── 5. LLM Evidence Extraction
-             │      (Anthropic Claude extracts raw JSON)
+             ├── 5. Async LLM Evidence Extraction
+             │      (Jobs fire concurrently via asyncio.gather + Semaphore)
+             │      (Each job: provider LLM call → raw JSON response)
              │
-             ├── 6. Pydantic Validation
-             │      (Guards against bad schemas)
+             ├── 6. JSON Normalisation + Pydantic Validation
+             │      (flatten_llm_json lifts nested sections to top level)
+             │      (Pydantic guards against remaining schema violations)
              │
              ├── 7. Python ATS Scoring
              │      (Deterministic rules applying ATS_DECISION_MODE)

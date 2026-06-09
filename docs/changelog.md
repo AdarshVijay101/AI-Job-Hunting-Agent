@@ -72,7 +72,67 @@ This changelog summarizes the major architectural shifts made to reach the Final
 
 ---
 
+---
+
+## 12. Structured Relocation Preference
+
+**The Issue**: The LLM was treating onsite roles as location conflicts and setting `hard_disqualifier: true` even when the candidate was open to relocation, because relocation preference was expressed as free text ("Open to relocate throughout the US") with no structured parsing.
+
+**The Fix**: Added a `relocation_preference` enum (`ANYWHERE_US`, `LIMITED`, `REMOTE_ONLY`, `NO`) and `relocation_notes` column to `resume_versions`. The `assembleResumeText` function injects a structured `Relocation Preference` field into the PROFILE METADATA block. The system prompt was updated with explicit relocation rules keyed off these enum values.
+
+**Dashboard**: `ResumeForm` replaced the free-text relocation input with a dropdown and conditional "Allowed Locations" field for `LIMITED`. `ResumeManager` displays the readable label. All API routes now persist `current_location`, `relocation_preference`, and `relocation_notes`.
+
+**Migration**: `sql_migrations/add_relocation_notes.sql` — additive `ALTER TABLE`.
+
+---
+
+## 13. Prompt Hard Gate Rules — YoE Threshold and Location
+
+**The Issues**:
+1. The LLM was classifying years-of-experience gaps as `HARD_GATE` in proof rows but setting `hard_disqualifier: false` in the main response — an internal inconsistency.
+2. "Mandatory onsite" was listed as a hard gate trigger alongside clearance and citizenship, conflicting with the relocation rules section.
+
+**The Fixes**:
+- Added an explicit 2-year YoE gap threshold: gap ≤ 2 years → `REQUIRED` importance, score penalty only; gap > 2 years → `HARD_GATE` importance AND `hard_disqualifier: true`.
+- Removed "mandatory onsite" from the hard gate list entirely. Location is governed solely by the RELOCATION RULES section and is **never** a `hard_disqualifier` by itself.
+
+---
+
+## 14. Priority Job Ordering — Pass-First, Newest-First
+
+**The Issue**: When `max_jobs_per_run` is less than the total pending queue, the orchestrator was picking jobs in arbitrary order. `ambiguous` jobs (higher LLM uncertainty) were evaluated before `pass` jobs (high-confidence pre-filter matches), and older stale postings were processed ahead of fresh ones.
+
+**The Fix**: `v_openclaw_pending_jobs` now includes a `priority` column (`pass = 0`, `ambiguous = 1`). The orchestrator queries with `.order("priority", desc=False).order("date_added", desc=True)` — pass jobs first, newest within each tier.
+
+**Migration**: `sql_migrations/update_pending_jobs_view_priority.sql`.
+
+---
+
+## 15. LLM Schema Resilience — Nested JSON and Boolean Coercion
+
+**The Issue**: Some LLMs (especially when processing long/complex JDs) group fields under the prompt's section headers as nested JSON objects (e.g. `{"requirement_flags": {"hard_disqualifier": false}}` instead of flat `{"hard_disqualifier": false}`). Pydantic's `extra="forbid"` on `LLMEvaluationResponse` rejected these with cascading schema errors, failing the entire evaluation.
+
+A second issue: the LLM occasionally sets `matched = "PARTIAL"` (a match_strength string) instead of a boolean in `requirement_matches` rows.
+
+**The Fixes**:
+- Added `flatten_llm_json()` in `openclaw_orchestrator.py` — runs before Pydantic validation, lifts fields from `requirement_flags`, `skill_analysis`, `self_assessment`, and `reasoning` objects to the top level, and drops non-schema keys like `profile_metadata`.
+- Added `coerce_matched_boolean` model validator on `LLMRequirementMatch` — coerces match_strength strings in the `matched` field to booleans (`NONE → False`, all others → `True`), and backfills `match_strength` if missing.
+- Added a flat JSON schema skeleton to the system prompt so models see the exact expected output structure upfront.
+
+---
+
+## 16. Dashboard Improvements — URL Filters, ISO Dates, Export Fixes
+
+**URL-Persisted Filters**: All three table pages (`/jobs`, `/approved`, `/ats-summary`) now store active filters in the URL as query params. Cmd+R restores the exact filter state. Filters are bookmarkable and shareable.
+
+**ISO Dates in CSV Export**: Export columns previously used `formatDate` (e.g. `"Jun 8, 2026"`), which Excel/Sheets converted to serial numbers (e.g. 46181). All date columns in CSV exports now use `formatDateIso` (`2026-06-08T19:36:56`).
+
+**Link Column**: The `/jobs` page export was missing `listing_link`. All three export buttons now include a `Link` column.
+
+---
+
 ## Final Test Status
-* **Unit/Integration Tests**: 130 tests passing.
+* **Python Unit Tests**: 75 passing (`pytest tests/unit/ -v`).
+* **Dashboard Tests**: 212 passing (`cd dashboard && npx vitest run`).
 * **Accuracy Metrics**: 80% accuracy, 100% precision, 100% recall on the 5-label smoke test.
 * **Migration Compatibility**: All SQL schemas were applied additively, ensuring backward compatibility with legacy views.

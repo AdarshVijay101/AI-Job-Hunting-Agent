@@ -4,7 +4,7 @@ This document serves as an honest assessment of the system's current state, what
 
 ## What is Working Perfectly
 * **Backend Stability**: The core architecture is fundamentally sound. Data moves reliably from Apify to Supabase to Claude and back.
-* **Testing**: 130 automated tests are currently passing, covering everything from HTML stripping to edge cases in Python scoring modes.
+* **Testing**: 75 Python unit tests and 212 dashboard tests are currently passing, covering everything from HTML stripping to edge cases in Python scoring modes.
 * **Accuracy Baseline**: Our initial 5-label smoke test has improved from 60% to 80% exact accuracy. More importantly, our binary qualified precision and recall have both hit 100% on this small sample, meaning the engine correctly identified all qualified candidates without throwing false positives.
 * **Recompute Utility**: We successfully decoupled ATS scoring from the LLM. If we need to adjust scoring thresholds, we can do it instantly locally via the recompute utility without spending a single dollar on new Anthropic API calls.
 * **Separation of Concerns**: The backend handles all complex logic. The dashboard is entirely separated and insulated via read-only SQL views.
@@ -17,7 +17,7 @@ This document serves as an honest assessment of the system's current state, what
 
 ### 2. LLM Hallucinations / Schema Failures
 **Truth:** The configured LLM provider/model is powerful, but it is still an LLM.
-**Limitation:** The LLM will occasionally output malformed JSON or hallucinate a field. The backend is designed to catch this via Pydantic, mark the evaluation as `failed`, and ignore the corrupted data. However, this still burns API credits. We must accept this small failure rate as an operational cost.
+**Limitation:** The LLM will occasionally output malformed JSON or hallucinate a field. The backend catches the most common patterns automatically: `flatten_llm_json()` handles nested output grouped by prompt section headers, and `coerce_matched_boolean` handles match_strength strings in boolean fields. Truly malformed JSON (empty response, non-JSON output) is still caught by Pydantic, marked `error`, and can be reset and re-evaluated manually. This still burns API credits — we must accept a small failure rate as operational cost.
 
 ### 3. Dashboard Duplication
 **Truth:** The backend provides perfect, deterministic scores and buckets via the Supabase views.

@@ -97,9 +97,12 @@ python scripts/evaluate_ats_accuracy.py
 ```
 
 ### 6. Run Test Suite
-Executes all 130+ unit and integration tests.
 ```bash
-pytest -v
+# Python unit tests
+pytest tests/unit/ -v
+
+# Dashboard tests
+cd dashboard && npx vitest run
 ```
 
 ### 7. Full Health Check Sequence
@@ -163,8 +166,18 @@ Inserted             : Z
 
 ## Troubleshooting Guide
 
-### What to do if JSON parsing fails?
-The backend safely catches this. The `parse_status` on the `job_evaluations` row will be marked as `failed`, and `reasoning_summary` will say "Failed to parse JSON". The job will remain as `agent_status='pending'`. You do not need to do anything; the orchestrator will automatically retry it on the next run.
+### What to do if JSON parsing or schema validation fails?
+The backend catches this automatically for common patterns (nested JSON groupings, match_strength strings in boolean fields). For failures it cannot recover from, the job is marked `agent_status = 'error'` and a failed row is inserted into `job_evaluations` with `reasoning_summary` starting with `"Failed (..."`. To reset errored jobs for re-evaluation:
+```sql
+-- Remove failed evaluation rows
+DELETE FROM job_evaluations
+WHERE job_id IN (SELECT id FROM jobs WHERE agent_status = 'error')
+  AND reasoning_summary LIKE 'Failed%';
+
+-- Reset status back to pending
+UPDATE jobs SET agent_status = 'pending' WHERE agent_status = 'error';
+```
+Then re-run the evaluation script — they will be picked up automatically.
 
 ### What to do if proof rows are missing?
 Run `python scratch/verify_ats_match_proof.py` to identify the mismatched IDs. Check if the evaluation was marked `failed`. Failed evaluations correctly have zero proof rows.
