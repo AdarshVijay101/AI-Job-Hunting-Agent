@@ -137,7 +137,10 @@ job-hunt-agent/
 │   ├── schema_openclaw_processing.sql    # job_evaluations, openclaw_agent_runs, v_openclaw_ranked_jobs
 │   ├── add_ats_requirement_matches.sql   # proof layer table + indexes
 │   ├── add_ats_match_proof_view.sql      # v_ats_match_proof view
-│   └── add_ats_dashboard_summary_view.sql # v_ats_evaluation_summary view
+│   ├── add_ats_dashboard_summary_view.sql # v_ats_evaluation_summary view
+│   ├── add_work_authorization.sql        # work_authorization JSONB column on resume_versions
+│   ├── add_relocation_notes.sql          # relocation_preference + relocation_notes on resume_versions
+│   └── update_pending_jobs_view_priority.sql # adds priority column (pass=0, ambiguous=1) to v_openclaw_pending_jobs
 ├── docs/
 │   └── bhargav_handoff/                 # 12 Team 2 handoff docs (architecture, schema, runbook, etc.)
 ├── dashboard/                           # Next.js dashboard (see dashboard/README.md)
@@ -146,7 +149,7 @@ job-hunt-agent/
 └── CLAUDE.md
 ```
 
-**Migration order:** `schema_preprocessing.sql` → `schema_dedup_helpers.sql` → `schema_openclaw_processing.sql` → `add_ats_requirement_matches.sql` → `add_ats_match_proof_view.sql` → `add_ats_dashboard_summary_view.sql`
+**Migration order:** `schema_preprocessing.sql` → `schema_dedup_helpers.sql` → `schema_openclaw_processing.sql` → `add_ats_requirement_matches.sql` → `add_ats_match_proof_view.sql` → `add_ats_dashboard_summary_view.sql` → `add_work_authorization.sql` → `add_relocation_notes.sql` → `update_pending_jobs_view_priority.sql`
 
 ## Database Schema
 
@@ -218,7 +221,7 @@ The scoring formula is calibrated for **technical IC and architect roles only**.
 
 ### True hard gates (force DISQUALIFIED in all modes)
 
-Active security clearance required, ITAR/citizenship conflicts, work authorization issues, mandatory onsite with no relocation, mandatory degrees/licenses.
+Active security clearance required, ITAR/citizenship conflicts, work authorization issues, mandatory degrees/licenses, years-of-experience gap > 2 years. Location/onsite requirements are **never** a hard gate — governed by relocation preference rules, score penalty only.
 
 ### Source of truth file
 
@@ -242,7 +245,7 @@ After pre-filter: `discard` → `agent_status = 'skipped'`, `final_bucket = 'DIS
 
 1. Reads `v_openclaw_pending_jobs` (`prefilter_decision IN ('pass','ambiguous') AND agent_status = 'pending' AND jd IS NOT NULL`)
 2. Fires up to `max_concurrent_evaluations` LLM calls in parallel using `asyncio.gather` + `asyncio.Semaphore`. Each coroutine sends job JD + active resume to the LLM and awaits the structured JSON response.
-3. Pydantic validates JSON schema; malformed → marked `failed` (no DB corruption)
+3. `flatten_llm_json()` normalises common LLM quirks (nested sections, boolean coercion) before Pydantic validation; truly malformed responses → marked `error`
 4. Python engine computes `ats_score`, `final_bucket`, hard gate decision
 5. Explodes validated JSON into individual rows in `ats_requirement_matches`
 6. Writes back to `job_evaluations` (is_latest), updates `jobs` denormalized columns, inserts run record to `openclaw_agent_runs`
