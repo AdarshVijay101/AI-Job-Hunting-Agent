@@ -96,6 +96,37 @@ Split into two calls:
 
 ---
 
+## Schema
+
+### 9. Relax `requirement_type` to `str`
+**What:** `requirement_type` on `LLMRequirementMatch` is currently a strict `Literal[...]` enum. Any value the LLM invents that isn't in the list (e.g. `"PLATFORM"`, `"FRAMEWORK"`, `"DATABASE"`) causes a schema validation error and marks the entire job evaluation as failed. Since `requirement_type` is a display/filter field only and never used in the scoring formula, there is no correctness reason to hard-gate it. Changing it to `str` (with the existing importance/type swap validator retained) means new types flow through to the proof drawer without any code change.
+
+**Impact:** Medium — eliminates a recurring class of schema errors as the model encounters new role types (cloud, embedded, non-technical, etc.).
+
+**Effort:** Low — one-line type change in `LLMRequirementMatch`; prompt already lists known types as examples so model guidance is unchanged.
+
+---
+
+## Dashboard
+
+### 10. Light Mode / Dark Mode Toggle
+**What:** Add a theme toggle that flips a `dark` class on `<html>` and persists preference to `localStorage`. Requires adding `darkMode: 'class'` to Tailwind config and adding semantic dark/light pairs (`dark:bg-zinc-900 bg-white`, etc.) across all ~15–20 component files.
+
+**Impact:** Low — cosmetic preference feature.
+
+**Effort:** Medium — mechanical but wide-surface find-and-replace across all components.
+
+---
+
+### 11. Switch to Full Light Mode
+**What:** Replace all dark Tailwind classes with light equivalents globally (e.g. `bg-zinc-900` → `bg-white`, `text-zinc-200` → `text-zinc-800`). Simpler than a toggle — single pass, no dual-theming. Alternatively, use a `prefers-color-scheme` CSS media query in `globals.css` to respect OS setting automatically with zero per-component changes.
+
+**Impact:** Low — cosmetic preference feature.
+
+**Effort:** Low (OS media query approach) / Medium (full class replacement).
+
+---
+
 ## Summary Table
 
 | # | Improvement | Impact | Effort | Type |
@@ -108,3 +139,6 @@ Split into two calls:
 | 6 | Two-pass requirement extraction | Medium | High | Quality |
 | 7 | Chain-of-thought for hard gates | Medium | Low | Quality |
 | 8 | Normalise posted_at to date column | Medium | Medium | Pipeline |
+| 9 | Relax requirement_type to str | Medium | Low | Reliability |
+| 10 | Light/Dark mode toggle | Low | Medium | Dashboard |
+| 11 | Switch to full light mode | Low | Low–Medium | Dashboard |
