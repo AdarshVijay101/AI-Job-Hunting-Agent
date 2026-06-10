@@ -637,39 +637,50 @@ def run_notification_stage(config: dict, stats: dict, csv_path: str = None) -> d
         return _build_stage_result("Notification", "failed", 0, 0, 1, started_at, [str(e)])
 
 
-def run_full_cycle(config: dict) -> dict:
+def run_full_cycle(config: dict, skip_fetch: bool = False) -> dict:
     print("=== Starting OpenClaw Orchestrator ===")
     if not os.getenv("SUPABASE_URL") or not os.getenv("SUPABASE_SERVICE_ROLE_KEY"):
         raise ValueError("Error: SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY not set in .env.")
 
     results = {}
-    
-    print("\n[1] Fetching jobs...")
-    fetch_res, fetched_jobs = run_fetch_stage(config)
-    results["fetch"] = fetch_res
-    if fetch_res["status"] == "failed":
-        print(f"Fetch failed: {fetch_res['errors']}")
-        return results
-    
-    print("\n[2] Deduplicating...")
-    dedup_res, new_jobs, duplicates = run_dedup_stage(config, fetched_jobs)
-    results["dedup"] = dedup_res
-    if dedup_res["status"] == "failed":
-        print(f"  [!] Dedup failed: {dedup_res['errors']}")
-        return results
+    prefilter_res = {"errors": [], "status": "skipped"}
 
-    print("\n[3] Inserting jobs...")
-    insert_res = run_insert_stage(config, new_jobs)
-    results["insert"] = insert_res
-    if insert_res["status"] == "failed":
-        print(f"  [!] Insert failed: {insert_res['errors']}")
-        return results
+    if skip_fetch:
+        print("\n[1–4] Skipped (--skip-fetch)")
+        fetch_res = _build_stage_result("Fetch", "skipped")
+        dedup_res = _build_stage_result("Dedup", "skipped")
+        insert_res = _build_stage_result("Insert", "skipped")
+        results["fetch"] = fetch_res
+        results["dedup"] = dedup_res
+        results["insert"] = insert_res
+        results["prefilter"] = prefilter_res
+    else:
+        print("\n[1] Fetching jobs...")
+        fetch_res, fetched_jobs = run_fetch_stage(config)
+        results["fetch"] = fetch_res
+        if fetch_res["status"] == "failed":
+            print(f"Fetch failed: {fetch_res['errors']}")
+            return results
 
-    print("\n[4] Prefiltering...")
-    prefilter_res = run_prefilter_stage(config)
-    results["prefilter"] = prefilter_res
-    if prefilter_res["status"] == "failed":
-        print(f"  [!] Prefilter failed: {prefilter_res['errors']}")
+        print("\n[2] Deduplicating...")
+        dedup_res, new_jobs, duplicates = run_dedup_stage(config, fetched_jobs)
+        results["dedup"] = dedup_res
+        if dedup_res["status"] == "failed":
+            print(f"  [!] Dedup failed: {dedup_res['errors']}")
+            return results
+
+        print("\n[3] Inserting jobs...")
+        insert_res = run_insert_stage(config, new_jobs)
+        results["insert"] = insert_res
+        if insert_res["status"] == "failed":
+            print(f"  [!] Insert failed: {insert_res['errors']}")
+            return results
+
+        print("\n[4] Prefiltering...")
+        prefilter_res = run_prefilter_stage(config)
+        results["prefilter"] = prefilter_res
+        if prefilter_res["status"] == "failed":
+            print(f"  [!] Prefilter failed: {prefilter_res['errors']}")
 
     print("\n[5] Evaluating...")
     eval_res, stats = run_evaluation_stage(config)
@@ -711,9 +722,9 @@ def run_full_cycle(config: dict) -> dict:
         counts = {"pass": 0, "ambiguous": 0, "discard": 0}
 
     print("\n=== OpenClaw Orchestration Summary ===")
-    print(f"Fetched              : {fetch_res['output_count']}")
-    print(f"Duplicates           : {dedup_res['input_count'] - dedup_res['output_count']}")
-    print(f"Inserted             : {insert_res['output_count']}")
+    print(f"Fetched              : {fetch_res.get('output_count', 0)}")
+    print(f"Duplicates           : {dedup_res.get('input_count', 0) - dedup_res.get('output_count', 0)}")
+    print(f"Inserted             : {insert_res.get('output_count', 0)}")
     print(f"Prefilter pass       : {counts.get('pass', 0)}")
     print(f"Prefilter ambiguous  : {counts.get('ambiguous', 0)}")
     print(f"Prefilter discarded  : {counts.get('discard', 0)}")

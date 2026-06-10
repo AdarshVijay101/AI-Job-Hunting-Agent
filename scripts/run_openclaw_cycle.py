@@ -3,6 +3,7 @@ OpenClaw Cycle Runner
 Refactored to use the new Orchestrator module.
 """
 
+import argparse
 import os
 import sys
 import yaml
@@ -27,8 +28,12 @@ def load_config():
         return yaml.safe_load(f)
 
 def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--skip-fetch", action="store_true", help="Skip fetch/dedup/insert/prefilter; go straight to evaluation")
+    args = parser.parse_args()
+
     config = load_config()
-    orchestrator_result = run_full_cycle(config)
+    orchestrator_result = run_full_cycle(config, skip_fetch=args.skip_fetch)
     
     # Check if verification failed
     ver_res = orchestrator_result.get("verification")
