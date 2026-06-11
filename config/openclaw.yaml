@@ -12,7 +12,7 @@ llm:
 exports:
   enabled: true
   format: "csv"
-  output_dir: "outputs"
+  output_dir: "~/.openclaw/workspace/jha_output"
 
 notifications:
   enabled: true

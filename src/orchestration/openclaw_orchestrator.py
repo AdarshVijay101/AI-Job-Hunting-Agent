@@ -698,8 +698,11 @@ def run_full_cycle(config: dict, skip_fetch: bool = False) -> dict:
     export_config = config.get("exports", {})
     csv_path = None
     if export_config.get("enabled", True):
-        out_dir = export_config.get("output_dir", "outputs")
-        out_path = os.path.join(os.path.dirname(__file__), "..", "..", out_dir)
+        out_dir = os.path.expanduser(export_config.get("output_dir", "outputs"))
+        if os.path.isabs(out_dir):
+            out_path = out_dir
+        else:
+            out_path = os.path.join(os.path.dirname(__file__), "..", "..", out_dir)
         os.makedirs(out_path, exist_ok=True)
         supabase = get_supabase_client()
         run_id = stats.get("run_id")

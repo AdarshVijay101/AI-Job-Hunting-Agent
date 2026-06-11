@@ -11,12 +11,15 @@ Use OpenClaw (the open-source local AI agent at openclaw.ai) as the interface la
 | 1 | Install OpenClaw locally | ✅ Done |
 | 1 | Connect Telegram channel | ✅ Done |
 | 1 | Lock down to allowlist + numeric user ID | ✅ Done |
-| 1 | Fix model to `openrouter/google/gemini-2.5-flash` | ✅ Done |
-| 2 | Delete BOOTSTRAP.md + fill IDENTITY.md / USER.md | ⏳ Pending |
-| 2 | Write SKILL.md draft in repo | ⏳ Pending |
-| 2 | Copy skill to `~/.openclaw/plugin-skills/job-harvest/` | ⏳ Pending |
-| 3 | Test all commands end-to-end via Telegram | ⏳ Pending |
-| 4 | Set up heartbeat schedule | ⏳ Pending |
+| 1 | Switch model to `openrouter/google/gemma-4-26b-a4b-it` | ✅ Done |
+| 2 | Delete BOOTSTRAP.md + fill IDENTITY.md / USER.md | ✅ Done |
+| 2 | Write SKILL.md draft in repo | ✅ Done |
+| 2 | Copy skill to `~/.openclaw/plugin-skills/job-harvest/` | ✅ Done |
+| 3 | Test `~run`, `~auth-status`, `~config`, `~apify-titles`, `~apify-locations` | ✅ Done |
+| 3 | Test `~schedule` (add/list/cancel cron jobs) | ✅ Done |
+| 3 | Scheduled cron run delivering Telegram summary | ✅ Done |
+| 3 | CSV file delivery to Telegram via `--media` flag | ✅ Done |
+| 4 | Proactive reply after `~run` completes (no user prompt needed) | ⏳ Pending |
 
 ---
 
@@ -43,7 +46,7 @@ We write the skill. OpenClaw does the rest.
 | CSV pattern | `openclaw_export_YYYYMMDD_HHMMSS.csv` |
 | Skill install path | `~/.openclaw/plugin-skills/job-harvest/SKILL.md` |
 | Skill draft path | `skills/job-harvest/SKILL.md` (repo-local, for version control) |
-| OpenClaw model | `openrouter/google/gemini-2.5-flash` |
+| OpenClaw model | `openrouter/google/gemma-4-26b-a4b-it` |
 | Telegram chat_id | Same numeric ID as `allowFrom` in `~/.openclaw/openclaw.json` |
 
 ---
@@ -239,17 +242,7 @@ Same as /titles but for `base.locationSearch`.
 
 ## CSV Delivery
 
-The `openclaw message send` CLI command is used for reliable Telegram file attachment delivery. Inline markdown paths are unreliable (render visually but don't deliver a downloadable file object).
-
-```bash
-openclaw message send \
-  --channel telegram \
-  --target <TELEGRAM_CHAT_ID> \
-  --message "✅ Run complete — Qualified: N" \
-  --media /Users/bhargavramkodakandla/Documents/GitHub/job-hunt-agent/outputs/openclaw_export_YYYYMMDD_HHMMSS.csv
-```
-
-`<TELEGRAM_CHAT_ID>` = the same numeric ID in `allowFrom` in `~/.openclaw/openclaw.json`.
+**Status: Done.** CSV file delivery via `openclaw message send --channel telegram --target <chat_id> --media <path>` is working. The skill finds the latest `openclaw_export_*.csv` in `outputs/` after each run and delivers it as a file attachment alongside the text summary.
 
 ---
 
