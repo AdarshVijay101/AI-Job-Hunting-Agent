@@ -5,7 +5,7 @@ apify:
   # Shared defaults merged into every run. A run key overrides base.
   base:
     timeRange: "24h"
-    limit: 200
+    limit: 100
     includeAi: false
     includeLinkedIn: false
     descriptionType: "text"
@@ -36,6 +36,8 @@ apify:
       - "Captivation Software"
       - "SpaceX"
       - "Coreweave"
+      - "Speechify"
+      - "Expedia"
     descriptionExclusionSearch:
       - "Clearance is required"
       - "does not support immigration"
