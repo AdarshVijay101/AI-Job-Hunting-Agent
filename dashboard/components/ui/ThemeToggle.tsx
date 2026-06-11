@@ -1,7 +1,6 @@
 'use client'
 
 import { useState, useEffect } from 'react'
-import { Sun, Moon } from 'lucide-react'
 
 export function ThemeToggle() {
   const [isDark, setIsDark] = useState(true)
@@ -19,15 +18,19 @@ export function ThemeToggle() {
 
   return (
     <button
+      role="switch"
+      aria-checked={isDark}
       onClick={toggle}
-      className="flex items-center gap-3 w-full px-3 py-2 rounded-md text-sm text-zinc-600 hover:text-zinc-900 hover:bg-gray-100 dark:text-zinc-400 dark:hover:text-zinc-100 dark:hover:bg-zinc-800/50 transition-colors"
-      aria-label="Toggle theme"
+      aria-label="Toggle dark mode"
+      className="flex items-center justify-between w-full px-3 py-2 rounded-md hover:bg-gray-100 dark:hover:bg-zinc-800/50 transition-colors"
     >
-      {isDark
-        ? <Sun size={16} className="shrink-0" />
-        : <Moon size={16} className="shrink-0" />
-      }
-      <span>{isDark ? 'Light Mode' : 'Dark Mode'}</span>
+      <span className="text-sm text-zinc-600 dark:text-zinc-400">Dark mode</span>
+
+      {/* Track */}
+      <div className={`relative h-5 w-9 rounded-full transition-colors duration-200 ${isDark ? 'bg-indigo-600' : 'bg-gray-300'}`}>
+        {/* Thumb */}
+        <div className={`absolute top-0.5 left-0.5 h-4 w-4 rounded-full bg-white shadow-sm transition-transform duration-200 ${isDark ? 'translate-x-4' : 'translate-x-0'}`} />
+      </div>
     </button>
   )
 }

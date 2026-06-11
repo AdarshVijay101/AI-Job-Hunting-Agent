@@ -109,36 +109,78 @@ Split into two calls:
 
 ## Dashboard
 
-### 10. Light Mode / Dark Mode Toggle
+### 10. Light Mode / Dark Mode Toggle ✅ Done
 **What:** Add a theme toggle that flips a `dark` class on `<html>` and persists preference to `localStorage`. Requires adding `darkMode: 'class'` to Tailwind config and adding semantic dark/light pairs (`dark:bg-zinc-900 bg-white`, etc.) across all ~15–20 component files.
 
 **Impact:** Low — cosmetic preference feature.
 
 **Effort:** Medium — mechanical but wide-surface find-and-replace across all components.
 
+**Implementation:** Used Tailwind v4 `@custom-variant dark` in `globals.css`. Inline `<script>` in `layout.tsx` applies the `dark` class before first paint (defaults to dark, no flash). `ThemeToggle` component in the sidebar is a sliding switch with a "Dark mode" label — each browser remembers its preference independently via `localStorage`. All 15 components updated with light base + `dark:` prefixed variants. Badge colors updated for both themes. Commits `66e298c` + `d069954`.
+
 ---
 
-### 11. Switch to Full Light Mode
+### 11. Switch to Full Light Mode ✅ Superseded by #10
 **What:** Replace all dark Tailwind classes with light equivalents globally (e.g. `bg-zinc-900` → `bg-white`, `text-zinc-200` → `text-zinc-800`). Simpler than a toggle — single pass, no dual-theming. Alternatively, use a `prefers-color-scheme` CSS media query in `globals.css` to respect OS setting automatically with zero per-component changes.
 
 **Impact:** Low — cosmetic preference feature.
 
 **Effort:** Low (OS media query approach) / Medium (full class replacement).
 
+**Status:** Superseded — the toggle (#10) provides both light and dark, which is strictly better given that different users (e.g. owner vs. manager) may have different preferences.
+
+---
+
+### 13. Server-Side Pagination
+**What:** Supabase PostgREST enforces a hard 1000-row cap per query (free plan cannot raise this). The dashboard currently fetches all rows client-side and paginates in memory — once the jobs table exceeds 1000 rows, pages silently show incomplete data. Fix by passing `page` + `pageSize` directly to the Supabase query using `.range()`, so each page load fetches only the 20 rows it needs.
+
+Affects all five table pages: Approved Jobs, All Jobs, ATS Summary, Runs, and any future pages.
+
+**Implementation:** Replace the full `.select("*").execute()` calls in each server component with `.select("*", { count: "exact" }).range(offset, offset + pageSize - 1).execute()`. Pass total count to the pagination component so it can render correct page numbers.
+
+**Relationship to cleanup page:** Server-side pagination handles the query limit. The cleanup page keeps underlying table sizes manageable so `.range()` offset queries stay fast at depth. Both are needed at scale.
+
+**Impact:** High — prevents silent data truncation as jobs accumulate (800+ new jobs/day at current config).
+
+**Effort:** Medium — requires updating all 5 page server components and the Pagination component to receive total count.
+
+---
+
+### 12. Dashboard Data Cleanup Page ✅ Done
+**What:** A dedicated dashboard page (sidebar: "Cleanup") that lets the user delete stale job records on demand with configurable retention intervals per rule type. Prevents unbounded table growth as the pipeline runs daily (estimated 800+ new jobs/day at current Apify config).
+
+Rules (fixed scope — Qualified and Ambiguous jobs are never touched):
+- **Pending/unprocessed jobs** older than N days (`agent_status = 'pending'` or `not_ready`)
+- **Disqualified jobs** older than N days (`final_bucket = 'DISQUALIFIED'`)
+- **Skipped jobs** older than N days (`agent_status = 'skipped'`)
+- **Error jobs** older than N days (`agent_status = 'error'`)
+
+Each rule type has its own interval input (default suggestions: pending=7d, disqualified=14d, skipped=7d, error=3d). The page shows a live preview count ("X rows will be deleted") before the user confirms. Deletion is a server action that issues a `DELETE` with a date filter.
+
+Optionally: add a CSV export retention policy that auto-deletes `outputs/openclaw_export_*.csv` files older than N days, keeping the last N exports.
+
+**Impact:** Medium — prevents storage bloat and keeps Supabase query performance stable at scale.
+
+**Effort:** Medium — new page + API route + 4 server actions + preview counts.
+
+**Implementation:** `GET /api/cleanup/preview` returns row counts for all 4 rules simultaneously. `DELETE /api/cleanup` executes one rule with a cutoff date computed in JS. `CleanupPage` component uses a two-step Delete → Confirm flow to prevent accidents, with live count refresh after each deletion. CSV export cleanup not implemented (deferred — low priority). Commit `d069954`.
+
 ---
 
 ## Summary Table
 
-| # | Improvement | Impact | Effort | Type |
-|---|---|---|---|---|
-| 1 | Prompt caching | High | Low | Cost |
-| 2 | Two-stage LLM call (profile gate first) | High | Medium | Cost + Quality |
-| 3 | Two-tier model evaluation | Medium | Medium | Cost |
-| 4 | JSON mode / structured outputs | High | Low | Reliability |
-| 5 | Per-job retry on schema failure | Medium | Low | Reliability |
-| 6 | Two-pass requirement extraction | Medium | High | Quality |
-| 7 | Chain-of-thought for hard gates | Medium | Low | Quality |
-| 8 | Normalise posted_at to date column | Medium | Medium | Pipeline |
-| 9 | Relax requirement_type to str | Medium | Low | Reliability |
-| 10 | Light/Dark mode toggle | Low | Medium | Dashboard |
-| 11 | Switch to full light mode | Low | Low–Medium | Dashboard |
+| # | Improvement | Impact | Effort | Type | Status |
+|---|---|---|---|---|---|
+| 1 | Prompt caching | High | Low | Cost | Pending |
+| 2 | Two-stage LLM call (profile gate first) | High | Medium | Cost + Quality | Pending |
+| 3 | Two-tier model evaluation | Medium | Medium | Cost | Pending |
+| 4 | JSON mode / structured outputs | High | Low | Reliability | Pending |
+| 5 | Per-job retry on schema failure | Medium | Low | Reliability | Pending |
+| 6 | Two-pass requirement extraction | Medium | High | Quality | Pending |
+| 7 | Chain-of-thought for hard gates | Medium | Low | Quality | Pending |
+| 8 | Normalise posted_at to date column | Medium | Medium | Pipeline | Pending |
+| 9 | Relax requirement_type to str | Medium | Low | Reliability | Pending |
+| 10 | Light/Dark mode toggle | Low | Medium | Dashboard | ✅ Done |
+| 11 | Switch to full light mode | Low | Low–Medium | Dashboard | ✅ Superseded by #10 |
+| 12 | Dashboard cleanup page | Medium | Medium | Dashboard | ✅ Done |
+| 13 | Server-side pagination (fix 1000-row cap) | High | Medium | Dashboard | Pending |
