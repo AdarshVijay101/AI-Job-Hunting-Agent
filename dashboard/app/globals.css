@@ -1,17 +1,19 @@
 @import "tailwindcss";
 
-/* Dark-only — no light mode toggle */
+/* Class-based dark mode for Tailwind v4 */
+@custom-variant dark (&:where(.dark, .dark *));
+
 body {
-  @apply bg-zinc-950 text-zinc-100;
+  @apply bg-gray-50 text-zinc-900 dark:bg-zinc-950 dark:text-zinc-100;
   -webkit-font-smoothing: antialiased;
 }
 
-/* react-day-picker dark theme — applied via .rdp-dark wrapper class */
-.rdp-dark {
+/* Calendar popup — light mode */
+.rdp-themed {
   --rdp-accent-color: #6366f1;
-  --rdp-accent-background-color: rgba(99, 102, 241, 0.15);
-  --rdp-today-color: #818cf8;
-  --rdp-range_middle-background-color: rgba(99, 102, 241, 0.15);
+  --rdp-accent-background-color: rgba(99, 102, 241, 0.1);
+  --rdp-today-color: #4f46e5;
+  --rdp-range_middle-background-color: rgba(99, 102, 241, 0.1);
   --rdp-range_start-color: #fff;
   --rdp-range_end-color: #fff;
   --rdp-day-height: 32px;
@@ -21,38 +23,66 @@ body {
   --rdp-day_button-border-radius: 6px;
   --rdp-nav_button-height: 1.75rem;
   --rdp-nav_button-width: 1.75rem;
-  color: #d4d4d8;
+  color: #3f3f46;
   font-size: 0.75rem;
 }
-.rdp-dark .rdp-caption_label {
+.rdp-themed .rdp-caption_label {
   font-size: 0.8125rem;
   font-weight: 500;
-  color: #f4f4f5;
+  color: #18181b;
 }
-.rdp-dark .rdp-weekday {
+.rdp-themed .rdp-weekday {
   font-size: 0.6rem;
   color: #71717a;
   opacity: 1;
 }
-.rdp-dark .rdp-day_button:hover:not([disabled]) {
-  background-color: #3f3f46;
-  color: #fff;
+.rdp-themed .rdp-day_button:hover:not([disabled]) {
+  background-color: #f4f4f5;
+  color: #18181b;
 }
-.rdp-dark .rdp-button_previous,
-.rdp-dark .rdp-button_next {
-  color: #a1a1aa;
+.rdp-themed .rdp-button_previous,
+.rdp-themed .rdp-button_next {
+  color: #71717a;
   border-radius: 4px;
 }
-.rdp-dark .rdp-button_previous:hover:not([disabled]),
-.rdp-dark .rdp-button_next:hover:not([disabled]) {
+.rdp-themed .rdp-button_previous:hover:not([disabled]),
+.rdp-themed .rdp-button_next:hover:not([disabled]) {
+  background-color: #f4f4f5;
+  color: #18181b;
+}
+.rdp-themed .rdp-chevron {
+  fill: currentColor;
+}
+
+/* Calendar popup — dark mode overrides */
+.dark .rdp-themed {
+  --rdp-accent-color: #6366f1;
+  --rdp-accent-background-color: rgba(99, 102, 241, 0.15);
+  --rdp-today-color: #818cf8;
+  --rdp-range_middle-background-color: rgba(99, 102, 241, 0.15);
+  color: #d4d4d8;
+}
+.dark .rdp-themed .rdp-caption_label {
+  color: #f4f4f5;
+}
+.dark .rdp-themed .rdp-weekday {
+  color: #71717a;
+}
+.dark .rdp-themed .rdp-day_button:hover:not([disabled]) {
   background-color: #3f3f46;
   color: #fff;
 }
-.rdp-dark .rdp-chevron {
-  fill: currentColor;
+.dark .rdp-themed .rdp-button_previous,
+.dark .rdp-themed .rdp-button_next {
+  color: #a1a1aa;
+}
+.dark .rdp-themed .rdp-button_previous:hover:not([disabled]),
+.dark .rdp-themed .rdp-button_next:hover:not([disabled]) {
+  background-color: #3f3f46;
+  color: #fff;
 }
 
 /* Thin scrollbar */
 ::-webkit-scrollbar        { width: 6px; height: 6px; }
-::-webkit-scrollbar-thumb  { @apply bg-zinc-700 rounded-full; }
-::-webkit-scrollbar-thumb:hover { @apply bg-zinc-600; }
+::-webkit-scrollbar-thumb  { @apply bg-gray-300 dark:bg-zinc-700 rounded-full; }
+::-webkit-scrollbar-thumb:hover { @apply bg-gray-400 dark:bg-zinc-600; }

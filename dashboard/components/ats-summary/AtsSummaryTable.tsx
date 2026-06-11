@@ -46,10 +46,10 @@ function SortIcon({
   sortDir: SortDir
 }) {
   if (!column) return null
-  if (column !== sortCol) return <ChevronsUpDown size={12} className="text-zinc-600" />
+  if (column !== sortCol) return <ChevronsUpDown size={12} className="text-zinc-400 dark:text-zinc-600" />
   return sortDir === 'asc'
-    ? <ChevronUp size={12} className="text-indigo-400" />
-    : <ChevronDown size={12} className="text-indigo-400" />
+    ? <ChevronUp size={12} className="text-indigo-500 dark:text-indigo-400" />
+    : <ChevronDown size={12} className="text-indigo-500 dark:text-indigo-400" />
 }
 
 export function AtsSummaryTable({ rows, initialFilters = {} }: Props) {
@@ -117,6 +117,8 @@ export function AtsSummaryTable({ rows, initialFilters = {} }: Props) {
 
   const hasFilters = !!(filters.search || filters.decision || filters.dateFrom || filters.dateTo)
 
+  const inputCls = 'h-7 rounded border border-gray-300 bg-white px-2 text-xs text-zinc-700 placeholder-zinc-400 focus:outline-none focus:ring-1 focus:ring-indigo-500 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200 dark:placeholder-zinc-600'
+
   return (
     <>
       <ProofDrawer
@@ -131,13 +133,13 @@ export function AtsSummaryTable({ rows, initialFilters = {} }: Props) {
           placeholder="Company / Role…"
           value={filters.search ?? ''}
           onChange={e => updateFilters(f => ({ ...f, search: e.target.value }))}
-          className="h-7 rounded border border-zinc-700 bg-zinc-800 px-2 text-xs text-zinc-200 placeholder-zinc-600 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+          className={inputCls}
         />
 
         <select
           value={filters.decision ?? ''}
           onChange={e => updateFilters(f => ({ ...f, decision: e.target.value }))}
-          className="h-7 rounded border border-zinc-700 bg-zinc-800 px-2 text-xs text-zinc-200 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+          className={inputCls}
         >
           <option value="">All decisions</option>
           <option value="QUALIFIED">Qualified</option>
@@ -155,7 +157,7 @@ export function AtsSummaryTable({ rows, initialFilters = {} }: Props) {
         {hasFilters && (
           <button
             onClick={() => { setFilters({}); setPage(1) }}
-            className="h-7 rounded border border-zinc-700 bg-zinc-800 px-2 text-xs text-zinc-400 hover:text-zinc-100 transition-colors"
+            className="h-7 rounded border border-gray-300 bg-white px-2 text-xs text-zinc-500 hover:text-zinc-900 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-400 dark:hover:text-zinc-100 transition-colors"
           >
             Clear
           </button>
@@ -168,7 +170,7 @@ export function AtsSummaryTable({ rows, initialFilters = {} }: Props) {
           <button
             onClick={handleExport}
             disabled={filtered.length === 0}
-            className="flex items-center gap-1 h-7 rounded border border-zinc-700 bg-zinc-800 px-2 text-xs text-zinc-400 hover:text-zinc-100 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+            className="flex items-center gap-1 h-7 rounded border border-gray-300 bg-white px-2 text-xs text-zinc-500 hover:text-zinc-900 disabled:opacity-40 disabled:cursor-not-allowed dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-400 dark:hover:text-zinc-100 transition-colors"
           >
             <Download size={11} /> Export
           </button>
@@ -180,15 +182,15 @@ export function AtsSummaryTable({ rows, initialFilters = {} }: Props) {
         <EmptyState title={hasFilters ? 'No evaluations match these filters' : 'No evaluations yet'} />
       ) : (
         <>
-          <div className="rounded-lg border border-zinc-800 bg-zinc-900/50 overflow-hidden">
+          <div className="rounded-lg border border-gray-200 dark:border-zinc-800 bg-white dark:bg-zinc-900/50 overflow-hidden">
             <table className="w-full text-sm">
               <thead>
-                <tr className="border-b border-zinc-800">
+                <tr className="border-b border-gray-200 dark:border-zinc-800">
                   {COLUMNS.map(col => (
                     <th
                       key={col.label}
                       onClick={() => handleSort(col.key)}
-                      className={`px-4 py-2.5 text-left text-xs font-medium uppercase tracking-wider text-zinc-500 select-none ${col.key ? 'cursor-pointer hover:text-zinc-300' : ''}`}
+                      className={`px-4 py-2.5 text-left text-xs font-medium uppercase tracking-wider text-zinc-500 select-none ${col.key ? 'cursor-pointer hover:text-zinc-700 dark:hover:text-zinc-300' : ''}`}
                     >
                       <span className="inline-flex items-center gap-1">
                         {col.label}
@@ -203,13 +205,13 @@ export function AtsSummaryTable({ rows, initialFilters = {} }: Props) {
                   <tr
                     key={row.evaluation_id}
                     onClick={() => handleRowClick(row)}
-                    className={`cursor-pointer border-b border-zinc-800/50 last:border-0 transition-colors ${
+                    className={`cursor-pointer border-b border-gray-200/50 dark:border-zinc-800/50 last:border-0 transition-colors ${
                       selectedId === row.evaluation_id
-                        ? 'bg-zinc-800/60'
-                        : 'hover:bg-zinc-800/30'
+                        ? 'bg-gray-100 dark:bg-zinc-800/60'
+                        : 'hover:bg-gray-50 dark:hover:bg-zinc-800/30'
                     }`}
                   >
-                    <td className="px-4 py-3 text-xs text-zinc-300">{row.company_name ?? '—'}</td>
+                    <td className="px-4 py-3 text-xs text-zinc-600 dark:text-zinc-300">{row.company_name ?? '—'}</td>
                     <td className="px-4 py-3 text-xs font-medium max-w-[180px] truncate">
                       {row.listing_link ? (
                         <a
@@ -217,29 +219,29 @@ export function AtsSummaryTable({ rows, initialFilters = {} }: Props) {
                           target="_blank"
                           rel="noopener noreferrer"
                           onClick={e => e.stopPropagation()}
-                          className="inline-flex items-center gap-1 text-indigo-400 hover:text-indigo-300 hover:underline transition-colors"
+                          className="inline-flex items-center gap-1 text-indigo-600 hover:text-indigo-500 hover:underline dark:text-indigo-400 dark:hover:text-indigo-300 transition-colors"
                         >
                           {row.job_title ?? '—'} <ExternalLink size={10} />
                         </a>
                       ) : (
-                        <span className="text-zinc-100">{row.job_title ?? '—'}</span>
+                        <span className="text-zinc-900 dark:text-zinc-100">{row.job_title ?? '—'}</span>
                       )}
                     </td>
-                    <td className="px-4 py-3 text-xs text-zinc-400">{row.resume_name ?? '—'}</td>
-                    <td className="px-4 py-3 text-xs tabular-nums text-zinc-200">{formatScore(row.ats_score)}</td>
+                    <td className="px-4 py-3 text-xs text-zinc-500 dark:text-zinc-400">{row.resume_name ?? '—'}</td>
+                    <td className="px-4 py-3 text-xs tabular-nums text-zinc-700 dark:text-zinc-200">{formatScore(row.ats_score)}</td>
                     <td className="px-4 py-3"><Badge value={row.decision ?? ''} /></td>
-                    <td className="px-4 py-3 text-xs tabular-nums text-zinc-400">{row.proof_rows}</td>
-                    <td className="px-4 py-3 text-xs tabular-nums text-green-400">{row.matched_rows}</td>
-                    <td className="px-4 py-3 text-xs tabular-nums text-amber-400">{row.missing_rows}</td>
+                    <td className="px-4 py-3 text-xs tabular-nums text-zinc-500 dark:text-zinc-400">{row.proof_rows}</td>
+                    <td className="px-4 py-3 text-xs tabular-nums text-green-600 dark:text-green-400">{row.matched_rows}</td>
+                    <td className="px-4 py-3 text-xs tabular-nums text-amber-600 dark:text-amber-400">{row.missing_rows}</td>
                     <td className="px-4 py-3 text-xs tabular-nums">
                       {row.hard_gate_failed_rows > 0 ? (
-                        <span className="text-red-400">{row.hard_gate_failed_rows}</span>
+                        <span className="text-red-600 dark:text-red-400">{row.hard_gate_failed_rows}</span>
                       ) : (
-                        <span className="text-zinc-600">0</span>
+                        <span className="text-zinc-400 dark:text-zinc-600">0</span>
                       )}
                     </td>
-                    <td className="px-4 py-3 text-xs font-mono text-zinc-500">{row.model_name ?? '—'}</td>
-                    <td className="px-4 py-3 text-xs text-zinc-400">{formatDate(row.evaluated_at)}</td>
+                    <td className="px-4 py-3 text-xs font-mono text-zinc-400 dark:text-zinc-500">{row.model_name ?? '—'}</td>
+                    <td className="px-4 py-3 text-xs text-zinc-500 dark:text-zinc-400">{formatDate(row.evaluated_at)}</td>
                   </tr>
                 ))}
               </tbody>

@@ -20,10 +20,10 @@ function ScoreBar({ label, value }: { label: string; value: number | null }) {
   return (
     <div>
       <div className="mb-1 flex justify-between text-xs">
-        <span className="text-zinc-400">{label}</span>
-        <span className="tabular-nums text-zinc-300">{formatScore(value)}</span>
+        <span className="text-zinc-500 dark:text-zinc-400">{label}</span>
+        <span className="tabular-nums text-zinc-700 dark:text-zinc-300">{formatScore(value)}</span>
       </div>
-      <div className="h-1.5 rounded-full bg-zinc-800">
+      <div className="h-1.5 rounded-full bg-gray-200 dark:bg-zinc-800">
         <div className="h-1.5 rounded-full bg-indigo-500" style={{ width: `${v}%` }} />
       </div>
     </div>
@@ -35,7 +35,7 @@ function StringList({ items, emptyText }: { items: string[] | null; emptyText: s
   return (
     <ul className="space-y-1">
       {items.map((item, i) => (
-        <li key={i} className="text-xs text-zinc-300">• {item}</li>
+        <li key={i} className="text-xs text-zinc-600 dark:text-zinc-300">• {item}</li>
       ))}
     </ul>
   )
@@ -62,10 +62,10 @@ const COLUMNS: { key: AllJobSortColumn | null; label: string }[] = [
 
 function SortIcon({ column, sortCol, sortDir }: { column: AllJobSortColumn | null; sortCol: AllJobSortColumn; sortDir: AllJobSortDir }) {
   if (!column) return null
-  if (column !== sortCol) return <ChevronsUpDown size={12} className="text-zinc-600" />
+  if (column !== sortCol) return <ChevronsUpDown size={12} className="text-zinc-400 dark:text-zinc-600" />
   return sortDir === 'asc'
-    ? <ChevronUp size={12} className="text-indigo-400" />
-    : <ChevronDown size={12} className="text-indigo-400" />
+    ? <ChevronUp size={12} className="text-indigo-500 dark:text-indigo-400" />
+    : <ChevronDown size={12} className="text-indigo-500 dark:text-indigo-400" />
 }
 
 const PREFILTER_OPTIONS    = ['pass', 'ambiguous', 'discard', 'not_run', 'error']
@@ -79,9 +79,9 @@ function ReasonList({ label, items }: { label: string; items: { reason_code: str
       <p className="mb-1 text-xs font-medium uppercase tracking-wider text-zinc-500">{label}</p>
       <ul className="space-y-1">
         {items.map((r, i) => (
-          <li key={i} className="text-xs text-zinc-300">
-            <span className="font-mono text-zinc-500">{r.reason_code}</span>
-            {r.reason_text && <span className="text-zinc-400"> — {r.reason_text}</span>}
+          <li key={i} className="text-xs text-zinc-600 dark:text-zinc-300">
+            <span className="font-mono text-zinc-400 dark:text-zinc-500">{r.reason_code}</span>
+            {r.reason_text && <span className="text-zinc-500 dark:text-zinc-400"> — {r.reason_text}</span>}
           </li>
         ))}
       </ul>
@@ -95,7 +95,7 @@ function JobDetail({ job }: { job: AllJob }) {
       <div className="flex items-start justify-between gap-3">
         <div>
           <p className="text-xs text-zinc-500">{job.company_name}</p>
-          <p className="text-sm font-medium text-zinc-100">{job.job_title}</p>
+          <p className="text-sm font-medium text-zinc-900 dark:text-zinc-100">{job.job_title}</p>
           <p className="mt-0.5 text-xs text-zinc-500">{job.location}</p>
         </div>
         {job.listing_link && (
@@ -119,20 +119,20 @@ function JobDetail({ job }: { job: AllJob }) {
       <div className="grid grid-cols-2 gap-3 text-xs">
         <div>
           <p className="text-zinc-500">Source</p>
-          <p className="text-zinc-200">{job.source}</p>
+          <p className="text-zinc-700 dark:text-zinc-200">{job.source}</p>
         </div>
         <div>
           <p className="text-zinc-500">Posted</p>
-          <p className="text-zinc-200">{formatDate(job.posted_at)}</p>
+          <p className="text-zinc-700 dark:text-zinc-200">{formatDate(job.posted_at)}</p>
         </div>
         <div>
           <p className="text-zinc-500">Added</p>
-          <p className="text-zinc-200">{formatDate(job.date_added)}</p>
+          <p className="text-zinc-700 dark:text-zinc-200">{formatDate(job.date_added)}</p>
         </div>
         {job.latest_ats_score != null && (
           <div>
             <p className="text-zinc-500">ATS Score</p>
-            <p className="text-2xl font-semibold tabular-nums text-zinc-100">{formatScore(job.latest_ats_score)}</p>
+            <p className="text-2xl font-semibold tabular-nums text-zinc-900 dark:text-zinc-100">{formatScore(job.latest_ats_score)}</p>
           </div>
         )}
       </div>
@@ -153,7 +153,7 @@ function JobDetail({ job }: { job: AllJob }) {
       {job.reasoning_summary && (
         <div>
           <p className="mb-1 text-xs font-medium uppercase tracking-wider text-zinc-500">Reasoning</p>
-          <p className="text-xs leading-relaxed text-zinc-300">{job.reasoning_summary}</p>
+          <p className="text-xs leading-relaxed text-zinc-600 dark:text-zinc-300">{job.reasoning_summary}</p>
         </div>
       )}
 
@@ -186,7 +186,7 @@ function JobDetail({ job }: { job: AllJob }) {
       )}
 
       {job.hard_gate_found && (
-        <div className="rounded border border-red-800 bg-red-950/50 px-3 py-2 text-xs text-red-400">
+        <div className="rounded border border-red-300 dark:border-red-800 bg-red-50 dark:bg-red-950/50 px-3 py-2 text-xs text-red-600 dark:text-red-400">
           Hard disqualifier detected
         </div>
       )}
@@ -197,7 +197,7 @@ function JobDetail({ job }: { job: AllJob }) {
       {job.jd && (
         <div>
           <p className="mb-2 text-xs font-medium uppercase tracking-wider text-zinc-500">Job Description</p>
-          <pre className="whitespace-pre-wrap text-xs leading-relaxed text-zinc-400">{job.jd}</pre>
+          <pre className="whitespace-pre-wrap text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">{job.jd}</pre>
         </div>
       )}
     </div>
@@ -269,6 +269,8 @@ export function JobsTable({ jobs, sources, initialFilters = {} }: Props) {
 
   const hasFilters = Object.values(filters).some(v => !!v)
 
+  const inputCls = 'h-7 rounded border border-gray-300 bg-white px-2 text-xs text-zinc-700 placeholder-zinc-400 focus:outline-none focus:ring-1 focus:ring-indigo-500 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200 dark:placeholder-zinc-600'
+
   return (
     <>
       {/* Filter toolbar */}
@@ -278,63 +280,34 @@ export function JobsTable({ jobs, sources, initialFilters = {} }: Props) {
           placeholder="Company / Role…"
           value={filters.company ?? ''}
           onChange={e => updateFilters(f => ({ ...f, company: e.target.value }))}
-          className="h-7 rounded border border-zinc-700 bg-zinc-800 px-2 text-xs text-zinc-200 placeholder-zinc-600 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+          className={inputCls}
         />
 
-        <select
-          value={filters.source ?? ''}
-          onChange={e => updateFilters(f => ({ ...f, source: e.target.value }))}
-          className="h-7 rounded border border-zinc-700 bg-zinc-800 px-2 text-xs text-zinc-200 focus:outline-none focus:ring-1 focus:ring-indigo-500"
-        >
+        <select value={filters.source ?? ''} onChange={e => updateFilters(f => ({ ...f, source: e.target.value }))} className={inputCls}>
           <option value="">All sources</option>
           {sources.map(s => <option key={s} value={s}>{s}</option>)}
         </select>
 
-        <select
-          value={filters.prefilterDecision ?? ''}
-          onChange={e => updateFilters(f => ({ ...f, prefilterDecision: e.target.value }))}
-          className="h-7 rounded border border-zinc-700 bg-zinc-800 px-2 text-xs text-zinc-200 focus:outline-none focus:ring-1 focus:ring-indigo-500"
-        >
+        <select value={filters.prefilterDecision ?? ''} onChange={e => updateFilters(f => ({ ...f, prefilterDecision: e.target.value }))} className={inputCls}>
           <option value="">All pre-filter</option>
           {PREFILTER_OPTIONS.map(v => <option key={v} value={v}>{v}</option>)}
         </select>
 
-        <select
-          value={filters.agentStatus ?? ''}
-          onChange={e => updateFilters(f => ({ ...f, agentStatus: e.target.value }))}
-          className="h-7 rounded border border-zinc-700 bg-zinc-800 px-2 text-xs text-zinc-200 focus:outline-none focus:ring-1 focus:ring-indigo-500"
-        >
+        <select value={filters.agentStatus ?? ''} onChange={e => updateFilters(f => ({ ...f, agentStatus: e.target.value }))} className={inputCls}>
           <option value="">All agent status</option>
           {AGENT_STATUS_OPTIONS.map(v => <option key={v} value={v}>{v}</option>)}
         </select>
 
-        <select
-          value={filters.finalBucket ?? ''}
-          onChange={e => updateFilters(f => ({ ...f, finalBucket: e.target.value }))}
-          className="h-7 rounded border border-zinc-700 bg-zinc-800 px-2 text-xs text-zinc-200 focus:outline-none focus:ring-1 focus:ring-indigo-500"
-        >
+        <select value={filters.finalBucket ?? ''} onChange={e => updateFilters(f => ({ ...f, finalBucket: e.target.value }))} className={inputCls}>
           <option value="">All buckets</option>
           {BUCKET_OPTIONS.map(v => <option key={v} value={v}>{v}</option>)}
         </select>
 
-        <DateRangePicker
-          label="Posted"
-          from={filters.postedFrom}
-          to={filters.postedTo}
-          onChange={(from, to) => updateFilters(f => ({ ...f, postedFrom: from, postedTo: to }))}
-        />
-        <DateRangePicker
-          label="Added"
-          from={filters.addedFrom}
-          to={filters.addedTo}
-          onChange={(from, to) => updateFilters(f => ({ ...f, addedFrom: from, addedTo: to }))}
-        />
+        <DateRangePicker label="Posted" from={filters.postedFrom} to={filters.postedTo} onChange={(from, to) => updateFilters(f => ({ ...f, postedFrom: from, postedTo: to }))} />
+        <DateRangePicker label="Added"  from={filters.addedFrom}  to={filters.addedTo}  onChange={(from, to) => updateFilters(f => ({ ...f, addedFrom: from, addedTo: to }))} />
 
         {hasFilters && (
-          <button
-            onClick={() => { setFilters({}); setPage(1) }}
-            className="h-7 rounded border border-zinc-700 bg-zinc-800 px-2 text-xs text-zinc-400 hover:text-zinc-100 transition-colors"
-          >
+          <button onClick={() => { setFilters({}); setPage(1) }} className="h-7 rounded border border-gray-300 bg-white px-2 text-xs text-zinc-500 hover:text-zinc-900 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-400 dark:hover:text-zinc-100 transition-colors">
             Clear
           </button>
         )}
@@ -344,7 +317,7 @@ export function JobsTable({ jobs, sources, initialFilters = {} }: Props) {
           <button
             onClick={handleExport}
             disabled={filtered.length === 0}
-            className="flex items-center gap-1 h-7 rounded border border-zinc-700 bg-zinc-800 px-2 text-xs text-zinc-400 hover:text-zinc-100 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+            className="flex items-center gap-1 h-7 rounded border border-gray-300 bg-white px-2 text-xs text-zinc-500 hover:text-zinc-900 disabled:opacity-40 disabled:cursor-not-allowed dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-400 dark:hover:text-zinc-100 transition-colors"
           >
             <Download size={11} /> Export
           </button>
@@ -356,15 +329,15 @@ export function JobsTable({ jobs, sources, initialFilters = {} }: Props) {
         <EmptyState title={hasFilters ? 'No jobs match these filters' : 'No jobs in the pipeline yet'} />
       ) : (
         <>
-          <div className="rounded-lg border border-zinc-800 bg-zinc-900/50 overflow-hidden">
+          <div className="rounded-lg border border-gray-200 dark:border-zinc-800 bg-white dark:bg-zinc-900/50 overflow-hidden">
             <table className="w-full text-sm">
               <thead>
-                <tr className="border-b border-zinc-800">
+                <tr className="border-b border-gray-200 dark:border-zinc-800">
                   {COLUMNS.map(col => (
                     <th
                       key={col.label}
                       onClick={() => handleSort(col.key)}
-                      className={`px-4 py-2.5 text-left text-xs font-medium uppercase tracking-wider text-zinc-500 select-none ${col.key ? 'cursor-pointer hover:text-zinc-300' : ''}`}
+                      className={`px-4 py-2.5 text-left text-xs font-medium uppercase tracking-wider text-zinc-500 select-none ${col.key ? 'cursor-pointer hover:text-zinc-700 dark:hover:text-zinc-300' : ''}`}
                     >
                       <span className="inline-flex items-center gap-1">
                         {col.label}
@@ -379,52 +352,36 @@ export function JobsTable({ jobs, sources, initialFilters = {} }: Props) {
                   <tr
                     key={job.id}
                     onClick={() => setSelected(job)}
-                    className="cursor-pointer border-b border-zinc-800/50 last:border-0 hover:bg-zinc-800/30 transition-colors"
+                    className="cursor-pointer border-b border-gray-200/50 dark:border-zinc-800/50 last:border-0 hover:bg-gray-50 dark:hover:bg-zinc-800/30 transition-colors"
                   >
-                    <td className="px-4 py-3 text-xs text-zinc-300">{job.company_name ?? '—'}</td>
+                    <td className="px-4 py-3 text-xs text-zinc-600 dark:text-zinc-300">{job.company_name ?? '—'}</td>
                     <td className="px-4 py-3 text-xs font-medium max-w-[180px] truncate">
                       {job.listing_link ? (
-                        <a
-                          href={job.listing_link}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          onClick={e => e.stopPropagation()}
-                          className="text-indigo-400 hover:text-indigo-300 hover:underline transition-colors"
-                        >
+                        <a href={job.listing_link} target="_blank" rel="noopener noreferrer" onClick={e => e.stopPropagation()} className="text-indigo-600 hover:text-indigo-500 hover:underline dark:text-indigo-400 dark:hover:text-indigo-300 transition-colors">
                           {job.job_title ?? '—'}
                         </a>
                       ) : (
-                        <span className="text-zinc-100">{job.job_title ?? '—'}</span>
+                        <span className="text-zinc-900 dark:text-zinc-100">{job.job_title ?? '—'}</span>
                       )}
                     </td>
-                    <td className="px-4 py-3 text-xs text-zinc-400">{job.location ?? '—'}</td>
-                    <td className="px-4 py-3 text-xs text-zinc-400">{job.source}</td>
+                    <td className="px-4 py-3 text-xs text-zinc-500 dark:text-zinc-400">{job.location ?? '—'}</td>
+                    <td className="px-4 py-3 text-xs text-zinc-500 dark:text-zinc-400">{job.source}</td>
                     <td className="px-4 py-3"><Badge value={job.prefilter_decision} /></td>
                     <td className="px-4 py-3"><Badge value={job.agent_status} /></td>
-                    <td className="px-4 py-3">{job.final_bucket ? <Badge value={job.final_bucket} /> : <span className="text-xs text-zinc-600">—</span>}</td>
-                    <td className="px-4 py-3 text-xs tabular-nums text-zinc-400">{formatScore(job.latest_ats_score)}</td>
-                    <td className="px-4 py-3 text-xs text-zinc-400">{formatDate(job.posted_at)}</td>
-                    <td className="px-4 py-3 text-xs text-zinc-400">{formatDate(job.date_added)}</td>
+                    <td className="px-4 py-3">{job.final_bucket ? <Badge value={job.final_bucket} /> : <span className="text-xs text-zinc-400 dark:text-zinc-600">—</span>}</td>
+                    <td className="px-4 py-3 text-xs tabular-nums text-zinc-500 dark:text-zinc-400">{formatScore(job.latest_ats_score)}</td>
+                    <td className="px-4 py-3 text-xs text-zinc-500 dark:text-zinc-400">{formatDate(job.posted_at)}</td>
+                    <td className="px-4 py-3 text-xs text-zinc-500 dark:text-zinc-400">{formatDate(job.date_added)}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
-          <Pagination
-            total={filtered.length}
-            page={page}
-            pageSize={pageSize}
-            onPage={setPage}
-            onPageSize={setPageSize}
-          />
+          <Pagination total={filtered.length} page={page} pageSize={pageSize} onPage={setPage} onPageSize={setPageSize} />
         </>
       )}
 
-      <SlidePanel
-        open={!!selected}
-        onClose={() => setSelected(null)}
-        title={selected ? `${selected.job_title ?? 'Job'} — ${selected.company_name ?? ''}` : ''}
-      >
+      <SlidePanel open={!!selected} onClose={() => setSelected(null)} title={selected ? `${selected.job_title ?? 'Job'} — ${selected.company_name ?? ''}` : ''}>
         {selected && <JobDetail job={selected} />}
       </SlidePanel>
     </>

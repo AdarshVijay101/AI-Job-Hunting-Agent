@@ -13,9 +13,9 @@ interface Props {
   onCancel: () => void
 }
 
-const INPUT_CLS = 'w-full rounded border border-zinc-700 bg-zinc-800 px-3 py-2 text-xs text-zinc-200 placeholder-zinc-600 focus:outline-none focus:ring-1 focus:ring-indigo-500'
-const LABEL_CLS = 'block text-xs font-medium text-zinc-400 mb-1'
-const ERROR_CLS = 'mt-1 text-xs text-red-400'
+const INPUT_CLS = 'w-full rounded border border-gray-300 bg-white px-3 py-2 text-xs text-zinc-700 placeholder-zinc-400 focus:outline-none focus:ring-1 focus:ring-indigo-500 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200 dark:placeholder-zinc-600'
+const LABEL_CLS = 'block text-xs font-medium text-zinc-600 dark:text-zinc-400 mb-1'
+const ERROR_CLS = 'mt-1 text-xs text-red-600 dark:text-red-400'
 
 function Field({
   label, required, error, children,
@@ -23,7 +23,7 @@ function Field({
   return (
     <div>
       <label className={LABEL_CLS}>
-        {label}{required && <span className="text-red-400 ml-0.5">*</span>}
+        {label}{required && <span className="text-red-500 ml-0.5">*</span>}
       </label>
       {children}
       {error && <p className={ERROR_CLS}>{error}</p>}
@@ -76,7 +76,7 @@ export function ResumeForm({ resume, onSuccess, onCancel }: Props) {
   return (
     <form onSubmit={handleSubmit} className="space-y-4">
       {apiError && (
-        <div className="rounded border border-red-800 bg-red-950/50 px-3 py-2 text-xs text-red-400">
+        <div className="rounded border border-red-300 dark:border-red-800 bg-red-50 dark:bg-red-950/50 px-3 py-2 text-xs text-red-600 dark:text-red-400">
           {apiError}
         </div>
       )}
@@ -123,8 +123,8 @@ export function ResumeForm({ resume, onSuccess, onCancel }: Props) {
         <input className={INPUT_CLS} placeholder="e.g. Austin, TX" value={fields.current_location} onChange={e => set('current_location', e.target.value)} />
       </Field>
 
-      <div className="rounded border border-zinc-700 px-3 py-3 space-y-3">
-        <p className="text-xs font-medium text-zinc-300">Relocation <span className="text-red-400">*</span></p>
+      <div className="rounded border border-gray-200 dark:border-zinc-700 px-3 py-3 space-y-3">
+        <p className="text-xs font-medium text-zinc-700 dark:text-zinc-300">Relocation <span className="text-red-500">*</span></p>
         <p className="text-xs text-zinc-500">Used by the AI as ground truth — prevents incorrect location conflict judgements.</p>
         <Field label="Preference" required error={errors.relocation_preference}>
           <select className={INPUT_CLS} value={fields.relocation_preference} onChange={e => set('relocation_preference', e.target.value)}>
@@ -141,8 +141,8 @@ export function ResumeForm({ resume, onSuccess, onCancel }: Props) {
         )}
       </div>
 
-      <div className="rounded border border-zinc-700 px-3 py-3 space-y-3">
-        <p className="text-xs font-medium text-zinc-300">Work Authorization <span className="text-red-400">*</span></p>
+      <div className="rounded border border-gray-200 dark:border-zinc-700 px-3 py-3 space-y-3">
+        <p className="text-xs font-medium text-zinc-700 dark:text-zinc-300">Work Authorization <span className="text-red-500">*</span></p>
         <p className="text-xs text-zinc-500">Used by the AI as ground truth — prevents incorrect sponsorship conflict judgements.</p>
         <Field label="Status" required error={errors.auth_status}>
           <select
@@ -170,11 +170,11 @@ export function ResumeForm({ resume, onSuccess, onCancel }: Props) {
               type="checkbox"
               checked={fields.auth_needs_sponsorship}
               onChange={e => setFields(f => ({ ...f, auth_needs_sponsorship: e.target.checked }))}
-              className="mt-0.5 h-3.5 w-3.5 rounded border-zinc-600 bg-zinc-800 accent-indigo-500"
+              className="mt-0.5 h-3.5 w-3.5 rounded border-gray-300 dark:border-zinc-600 bg-white dark:bg-zinc-800 accent-indigo-500"
             />
-            <label htmlFor="auth_needs_sponsorship" className="text-xs text-zinc-400 leading-tight cursor-pointer">
+            <label htmlFor="auth_needs_sponsorship" className="text-xs text-zinc-600 dark:text-zinc-400 leading-tight cursor-pointer">
               I need employer H-1B sponsorship
-              <span className="block text-zinc-600 mt-0.5">Check this if you are approaching end of STEM OPT or otherwise need H-1B to continue working.</span>
+              <span className="block text-zinc-400 dark:text-zinc-600 mt-0.5">Check this if you are approaching end of STEM OPT or otherwise need H-1B to continue working.</span>
             </label>
           </div>
         )}
@@ -200,11 +200,11 @@ export function ResumeForm({ resume, onSuccess, onCancel }: Props) {
 
       {/* Preview */}
       {preview && (
-        <details className="rounded border border-zinc-800">
-          <summary className="cursor-pointer px-3 py-2 text-xs text-zinc-500 hover:text-zinc-300 select-none">
+        <details className="rounded border border-gray-200 dark:border-zinc-800">
+          <summary className="cursor-pointer px-3 py-2 text-xs text-zinc-500 hover:text-zinc-700 dark:hover:text-zinc-300 select-none">
             Preview (what the AI sees)
           </summary>
-          <pre className="px-3 pb-3 pt-1 text-xs leading-relaxed text-zinc-400 whitespace-pre-wrap">{preview}</pre>
+          <pre className="px-3 pb-3 pt-1 text-xs leading-relaxed text-zinc-500 dark:text-zinc-400 whitespace-pre-wrap">{preview}</pre>
         </details>
       )}
 
@@ -212,7 +212,7 @@ export function ResumeForm({ resume, onSuccess, onCancel }: Props) {
         <button
           type="button"
           onClick={onCancel}
-          className="h-8 rounded border border-zinc-700 bg-zinc-800 px-3 text-xs text-zinc-400 hover:text-zinc-100 transition-colors"
+          className="h-8 rounded border border-gray-300 bg-white px-3 text-xs text-zinc-600 hover:text-zinc-900 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-400 dark:hover:text-zinc-100 transition-colors"
         >
           Cancel
         </button>

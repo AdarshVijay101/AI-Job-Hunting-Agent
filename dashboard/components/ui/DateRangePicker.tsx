@@ -59,8 +59,8 @@ export function DateRangePicker({ label, from, to, onChange }: Props) {
         onClick={() => setOpen(o => !o)}
         className={`flex items-center gap-1.5 h-7 rounded border px-2 text-xs transition-colors ${
           hasValue
-            ? 'border-indigo-600 bg-indigo-950/50 text-indigo-300'
-            : 'border-zinc-700 bg-zinc-800 text-zinc-400 hover:text-zinc-200'
+            ? 'border-indigo-500 bg-indigo-50 text-indigo-600 dark:border-indigo-600 dark:bg-indigo-950/50 dark:text-indigo-300'
+            : 'border-gray-300 bg-white text-zinc-500 hover:text-zinc-900 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-400 dark:hover:text-zinc-200'
         }`}
       >
         <Calendar size={11} />
@@ -69,7 +69,7 @@ export function DateRangePicker({ label, from, to, onChange }: Props) {
           <span
             role="button"
             onClick={e => { e.stopPropagation(); onChange(undefined, undefined) }}
-            className="ml-0.5 leading-none cursor-pointer text-indigo-400 hover:text-white"
+            className="ml-0.5 leading-none cursor-pointer text-indigo-500 hover:text-indigo-700 dark:text-indigo-400 dark:hover:text-white"
           >
             ×
           </span>
@@ -77,7 +77,7 @@ export function DateRangePicker({ label, from, to, onChange }: Props) {
       </button>
 
       {open && (
-        <div className="rdp-dark absolute top-9 left-0 z-50 rounded-lg border border-zinc-700 bg-zinc-900 p-3 shadow-xl">
+        <div className="rdp-themed absolute top-9 left-0 z-50 rounded-lg border border-gray-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 p-3 shadow-xl">
           <DayPicker
             mode="range"
             selected={selected}

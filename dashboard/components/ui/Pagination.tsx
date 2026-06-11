@@ -24,7 +24,7 @@ export function Pagination({ total, page, pageSize, onPage, onPageSize }: Props)
         <select
           value={pageSize}
           onChange={e => { onPageSize(Number(e.target.value)); onPage(1) }}
-          className="h-6 rounded border border-zinc-700 bg-zinc-800 px-1.5 text-xs text-zinc-200 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+          className="h-6 rounded border border-gray-300 bg-white px-1.5 text-xs text-zinc-700 focus:outline-none focus:ring-1 focus:ring-indigo-500 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200"
         >
           {PAGE_SIZES.map(s => <option key={s} value={s}>{s}</option>)}
         </select>
@@ -36,7 +36,7 @@ export function Pagination({ total, page, pageSize, onPage, onPageSize }: Props)
         <button
           onClick={() => onPage(page - 1)}
           disabled={page <= 1}
-          className="rounded p-1 hover:bg-zinc-800 disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
+          className="rounded p-1 hover:bg-gray-100 dark:hover:bg-zinc-800 disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
           aria-label="Previous page"
         >
           <ChevronLeft size={14} />
@@ -45,7 +45,7 @@ export function Pagination({ total, page, pageSize, onPage, onPageSize }: Props)
         <button
           onClick={() => onPage(page + 1)}
           disabled={page >= totalPages}
-          className="rounded p-1 hover:bg-zinc-800 disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
+          className="rounded p-1 hover:bg-gray-100 dark:hover:bg-zinc-800 disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
           aria-label="Next page"
         >
           <ChevronRight size={14} />
