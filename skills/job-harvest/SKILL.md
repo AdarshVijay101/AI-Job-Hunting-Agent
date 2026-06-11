@@ -46,14 +46,7 @@ Never expose API keys or secrets in any reply.
    Qualified: D  |  Ambiguous: E  |  Disqualified: F  |  Errors: G
    ```
 
-6. Deliver the results CSV to Telegram:
-   - Find the latest CSV:
-     `ls -t /Users/bhargavramkodakandla/Documents/GitHub/job-hunt-agent/outputs/openclaw_export_*.csv | head -1`
-   - Send it:
-     `openclaw message send --channel telegram --target 1040771834 --message "📎 Results CSV" --media <absolute_csv_path>`
-   - If no CSV is found, skip silently.
-
-7. If the process exits with a non-zero code, reply:
+6. If the process exits with a non-zero code, reply:
    "❌ Pipeline failed. Exit code: N. Check logs at /Users/bhargavramkodakandla/Documents/GitHub/job-hunt-agent/logs/"
 
 ---
@@ -77,12 +70,6 @@ When you receive a cron message asking to run the pipeline (e.g. "run job-harves
 4. Send summary to Telegram:
    `openclaw message send --channel telegram --target 1040771834 --message "⏰ Scheduled run complete\nFetched: X  |  New: Z  |  Evaluated: C\nQualified: D  |  Ambiguous: E  |  Disqualified: F  |  Errors: G"`
 
-5. Deliver the results CSV:
-   - Find the latest CSV:
-     `ls -t /Users/bhargavramkodakandla/Documents/GitHub/job-hunt-agent/outputs/openclaw_export_*.csv | head -1`
-   - Send it:
-     `openclaw message send --channel telegram --target 1040771834 --message "📎 Results CSV" --media <absolute_csv_path>`
-   - If no CSV is found, skip silently.
 
 ---
 
