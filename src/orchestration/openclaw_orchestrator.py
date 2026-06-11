@@ -531,7 +531,7 @@ def run_evaluation_stage(config: dict) -> tuple[dict, dict]:
     }).execute()
     run_id = run_resp.data[0]["id"]
 
-    stats = {"qualified": 0, "ambiguous": 0, "disqualified": 0, "error": 0, "evaluated": 0, "parse_failed": 0, "schema_failed": 0, "proof_rows_inserted": 0}
+    stats = {"qualified": 0, "ambiguous": 0, "disqualified": 0, "error": 0, "evaluated": 0, "parse_failed": 0, "schema_failed": 0, "proof_rows_inserted": 0, "run_id": run_id}
     job_ids = [j["id"] for j in pending_jobs]
     quota_exhausted_flag = [False]
     system_prompt = build_system_prompt(active_resume["resume_text"])
@@ -702,7 +702,25 @@ def run_full_cycle(config: dict, skip_fetch: bool = False) -> dict:
         out_path = os.path.join(os.path.dirname(__file__), "..", "..", out_dir)
         os.makedirs(out_path, exist_ok=True)
         supabase = get_supabase_client()
-        ranked_jobs = supabase.table("v_openclaw_ranked_jobs").select("*").execute().data
+        run_id = stats.get("run_id")
+        if run_id:
+            run_job_ids = [
+                row["job_id"]
+                for row in supabase.table("job_evaluations")
+                .select("job_id")
+                .eq("agent_run_id", run_id)
+                .execute()
+                .data
+            ]
+            ranked_jobs = (
+                supabase.table("v_openclaw_ranked_jobs")
+                .select("*")
+                .in_("job_id", run_job_ids)
+                .execute()
+                .data
+            ) if run_job_ids else []
+        else:
+            ranked_jobs = supabase.table("v_openclaw_ranked_jobs").select("*").execute().data
         if ranked_jobs:
             csv_path = os.path.join(out_path, f"openclaw_export_{datetime.now().strftime('%Y%m%d_%H%M%S')}.csv")
             with open(csv_path, "w", newline="", encoding="utf-8") as f:
