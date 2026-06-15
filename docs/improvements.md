@@ -184,6 +184,115 @@ Page components only fetch the current page's rows from Supabase. Pass `page` an
 
 ---
 
+## Product / Multi-User Readiness
+
+The following items are blockers for productizing the system — deploying it for more than one user or making it publicly accessible. Each one is acceptable for a single-user private deployment but becomes a hard requirement the moment a second person needs access or the app faces an internet-facing URL.
+
+---
+
+### 15. Authentication & Access Control
+
+**What:** The dashboard currently has no authentication layer — any user who can reach the URL has full read access to the complete job evaluation dataset, can trigger cleanup deletions, and can access every API route. The `SUPABASE_SERVICE_ROLE_KEY` is server-side only (never in client JS), but there is no mechanism to distinguish who is making requests.
+
+This is acceptable for a single-user personal deployment on a private network, but is a hard blocker for any multi-user or hosted product deployment.
+
+**What needs to be added:**
+- An auth provider integrated into Next.js middleware (Clerk, Auth0, Supabase Auth, or NextAuth are all viable)
+- Middleware protection: unauthenticated requests to any `app/` route redirect to a login page
+- All `/api/*` routes must validate a session token before executing any query
+- The cleanup `/api/cleanup` DELETE route especially needs protection — currently a single unauthenticated `DELETE` request can destroy all disqualified jobs
+
+**Scope of change:** Medium-High. Requires adding a session middleware, protecting every API route, and adding a login UI. No schema changes needed for single-user mode.
+
+**Impact:** Critical — without this, the dashboard cannot be deployed to any shared or cloud environment safely.
+
+**Effort:** Medium — straightforward to add with Clerk or Supabase Auth + Next.js middleware, but touches every API route file.
+
+---
+
+### 16. API Error Response Sanitization
+
+**What:** All `/api/*` routes currently proxy raw Supabase error messages directly into the HTTP response body. Supabase/PostgREST error payloads include table names, column names, constraint names, and sometimes query fragments (e.g. `'duplicate key value violates unique constraint "jobs_listing_link_key"'`). This gives an unauthenticated caller a free schema map.
+
+**Current state:** In `app/api/cleanup/route.ts`, if a `DELETE` call fails, the error is returned as:
+```json
+{ "error": "<raw Supabase error message>" }
+```
+
+**Fix:** Catch the Supabase error in each API route, log it server-side (for debugging), and return only a generic message to the caller:
+```json
+{ "error": "Database error. Check server logs." }
+```
+
+**Impact:** Medium — eliminates information leakage that aids schema enumeration. No functional change for legitimate callers.
+
+**Effort:** Low — a one-line change per API route file (there are currently ~7 routes). Add a shared `handleDbError()` utility in `lib/utils/` to keep it consistent.
+
+---
+
+### 17. HTTPS / TLS Enforcement
+
+**What:** Next.js serves HTTP — it does not terminate TLS. The app has no mechanism to force HTTPS redirects or set `Strict-Transport-Security` headers. For any deployment beyond localhost, TLS must be provided by a reverse proxy layer (nginx, Caddy, Traefik, or a cloud load balancer).
+
+**Why it matters for a product:**
+- Once authentication is added (#15), session tokens and auth cookies travel in plaintext over HTTP without TLS
+- The Supabase service role key is never sent to the browser, but API route responses (evaluation data, job descriptions) travel unencrypted
+- Without `Strict-Transport-Security`, a browser will still try HTTP even if the proxy forces HTTPS
+
+**What to do:**
+1. Add `next.config.js` headers: `Strict-Transport-Security: max-age=31536000; includeSubDomains`
+2. Document that the deployment must sit behind a TLS-terminating reverse proxy
+3. For cloud deployments: Vercel, Railway, Render, Fly.io all provide TLS automatically — this is only a gap for self-hosted deployments
+
+**Impact:** Critical for any deployment outside of localhost.
+
+**Effort:** Low — header config is a one-liner in `next.config.js`. Reverse proxy setup is an infrastructure/deployment concern, not a code change.
+
+---
+
+### 18. Multi-Resume / Multi-Profile Support
+
+**What:** The scoring engine is hardcoded to evaluate against a single "active" resume (`resume_versions` table with a single row). The profile flags (`config/profile.yaml`) are a single flat file. For a product serving multiple users, each user needs their own resume(s) and eligibility profile.
+
+**Current architecture assumes:**
+- One resume in `resume_versions` (the `resume_id` used in all evaluations is the only row)
+- One `profile.yaml` on the filesystem (not in the database)
+- All jobs in the `jobs` table belong to one user
+
+**What changes for multi-user:**
+- `profile.yaml` contents move into a `user_profiles` table with a `user_id` FK
+- `resume_versions` gets a `user_id` column; the active resume for each user is selected by `user_id`
+- `jobs`, `job_evaluations`, and `ats_requirement_matches` all need a `user_id` or `tenant_id` column
+- Supabase Row-Level Security (RLS) policies must be added to all tables so each user can only read/write their own rows
+- The `SUPABASE_SERVICE_ROLE_KEY` bypasses RLS — it must stay backend-only; the dashboard must switch to using the per-user JWT (from Supabase Auth) for all client-initiated reads
+
+**Impact:** High — architecturally significant; this is the largest single change required to turn the system into a product.
+
+**Effort:** High — requires schema migrations on 5 tables, RLS policy authoring, auth integration (#15), and updates to the Python pipeline to write `user_id` on every insert.
+
+---
+
+### 19. Job Search Configuration UI
+
+**What:** Search terms (`titleSearch`), excluded titles (`titleExclusionSearch`), and target locations (`locationSearch`) are currently configurable only through the OpenClaw agent's `~apify-titles`, `~apify-exclude-titles`, and `~apify-locations` commands — which require the user to understand the agent interface. For a product, these should be configurable in the dashboard itself.
+
+**What this involves:**
+- A new **Settings** page in the dashboard sidebar
+- Three editable list inputs (add/remove items) for title search terms, excluded titles, and locations
+- An API route (`/api/settings/search`) that writes changes to `config/agent.yaml`
+
+**Security note:** Writing to the filesystem from a web API route is safe for a single-user local deployment, but in a hosted product this config must move to the database (per-user config row) rather than a flat file.
+
+**Related config not in the dashboard:**
+- `fit_threshold` (minimum ATS score to consider qualified) — currently in `config/openclaw.yaml`, only changeable via agent
+- `max_jobs_per_run` — same
+
+**Impact:** Medium — significantly improves usability for non-technical users who don't have access to the OpenClaw agent interface.
+
+**Effort:** Medium — new page + API route + file write logic. Reads are simple (parse YAML); writes require regex-safe YAML manipulation.
+
+---
+
 ### 14. Application Tracker
 
 **What:** Add an `application_stage` column to the `jobs` table that lets the user tag each QUALIFIED or AMBIGUOUS job with where it is in their job search process. Displayed as a dropdown in the Approved Jobs table and slide panel.
@@ -255,3 +364,8 @@ Optionally: add a CSV export retention policy that auto-deletes `outputs/opencla
 | 12 | Dashboard cleanup page | Medium | Medium | Dashboard | ✅ Done |
 | 13 | Server-side pagination (fix 1000-row cap) | High | Medium | Dashboard | Pending |
 | 14 | Application Tracker (stage tagging for approved jobs) | High | Medium | Dashboard | Pending |
+| 15 | Authentication & Access Control | Critical | Medium | Product | Pending |
+| 16 | API error response sanitization | Medium | Low | Product / Security | Pending |
+| 17 | HTTPS / TLS enforcement | Critical | Low (infra) | Product / Security | Pending |
+| 18 | Multi-resume / multi-profile support | High | High | Product | Pending |
+| 19 | Job search configuration UI | Medium | Medium | Product / UX | Pending |

@@ -463,7 +463,151 @@ The backend (pipeline + scoring) runs as a Python process on any machine — lap
 
 ---
 
-## 9. What Can Be Customized
+## 9. Security Architecture
+
+This section documents how credentials are managed, what data leaves the machine, and where the current security posture has gaps relevant to production deployment.
+
+---
+
+### 9.1 Secret Management
+
+All credentials are stored in environment files that are excluded from version control by `.gitignore`. No secret has ever been committed to the repository.
+
+| Credential | File | Used By | Gitignored? |
+|---|---|---|---|
+| `SUPABASE_URL` | `.env` (backend), `dashboard/.env.local` | Python pipeline, Next.js dashboard | ✅ Yes |
+| `SUPABASE_SERVICE_ROLE_KEY` | `.env` (backend), `dashboard/.env.local` | Python pipeline, Next.js dashboard | ✅ Yes |
+| `APIFY_TOKEN` | `.env` | Fetch stage only (`src/fetch/apify_client.py`) | ✅ Yes |
+| `ANTHROPIC_API_KEY` | `.env` | LLM client (`src/llm/llm_client.py`) | ✅ Yes |
+| `OPENAI_API_KEY` / others | `.env` | LLM client (provider-specific) | ✅ Yes |
+| `telegram.chat_id` | `config/openclaw.yaml` | Orchestrator (sends notifications) | ❌ No — not a secret, but user-specific |
+| OpenClaw Telegram bot token | `~/.openclaw/openclaw.json` | OpenClaw agent only | N/A — outside the repo entirely |
+
+**What is committed to the repository:**
+- `config/openclaw.yaml` — contains `telegram.chat_id` and `openclaw_bin` path. Neither is a secret — the chat_id is a Telegram user ID, not an auth credential.
+- `config/agent.yaml`, `config/profile.yaml`, `config/phrase_lists.yaml` — configuration only, no credentials.
+
+**OpenClaw workspace files** (`~/.openclaw/workspace/`) are local machine files, outside the repo. The `AGENTS.md` safety rules explicitly prohibit the agent from printing `SUPABASE_SERVICE_ROLE_KEY`, `ANTHROPIC_API_KEY`, or any other API key in any Telegram message or reply.
+
+---
+
+### 9.2 Data Flow — What Leaves the Machine
+
+Understanding what data is transmitted to external services is critical for a production deployment.
+
+```
+┌─────────────────────────────────────────────────────────────────────┐
+│  DATA LEAVING THE LOCAL MACHINE                                      │
+│                                                                      │
+│  → Apify (cloud scraper)                                             │
+│    What: Job title search terms, location filters, Apify actor config│
+│    NOT sent: Resume, candidate profile, API keys                     │
+│                                                                      │
+│  → Supabase (cloud database)                                         │
+│    What: Full job postings (JD text, company, location, URL),        │
+│           evaluation results, proof rows, run logs                   │
+│    Auth: SUPABASE_SERVICE_ROLE_KEY (bypasses RLS — admin-level)     │
+│                                                                      │
+│  → LLM Provider (Anthropic / OpenAI / OpenRouter / etc.)            │
+│    What: Full job description text + full resume text (every call)   │
+│    ⚠️  This includes PII from the resume: name, contact info,        │
+│       employment history, education, skills                          │
+│    NOT sent: Supabase credentials, Apify token                       │
+│                                                                      │
+│  → Telegram (via OpenClaw)                                           │
+│    What: Pipeline run summaries (counts only), results CSV file      │
+│    NOT sent: API keys, secrets, full job descriptions, resume text   │
+└─────────────────────────────────────────────────────────────────────┘
+```
+
+**LLM and PII:** Every evaluation call sends the candidate's full resume to the configured LLM provider. For a personal tool this is the candidate's own data. For a multi-user product, this becomes a significant data privacy obligation — each user's resume is sent to a third-party AI provider on every evaluation cycle. This must be disclosed in any terms of service or privacy policy.
+
+**Supabase data at rest:** Job descriptions, evaluation scores, proof rows, and resume text are all stored in Supabase. Supabase is SOC 2 Type II certified and encrypts data at rest, but the data residency region depends on the Supabase project configuration (default: US East).
+
+---
+
+### 9.3 Database Access Controls
+
+**Current posture:** Both the Python backend and the Next.js dashboard use `SUPABASE_SERVICE_ROLE_KEY`. This key bypasses Row Level Security (RLS) entirely — it has unrestricted read and write access to all tables.
+
+| Layer | Key Used | RLS Active? | Scope |
+|---|---|---|---|
+| Python backend | `SUPABASE_SERVICE_ROLE_KEY` | ❌ Bypassed | Full read/write on all tables |
+| Next.js dashboard (server components) | `SUPABASE_SERVICE_ROLE_KEY` | ❌ Bypassed | Full read/write on all tables |
+| Next.js dashboard (browser/client) | None — key never sent to browser | N/A | No direct Supabase access |
+
+**Why the dashboard uses the service role key:** The dashboard queries Supabase views and a small set of tables from Next.js Server Components — these run on the server, not in the user's browser. The key is never embedded in client-side JavaScript or sent to the browser. However, because the key is used server-side, any request that reaches the Next.js server can query any data.
+
+**Critical gap for production:** The dashboard currently has **no authentication layer**. Any user who can reach the dashboard URL can read all jobs, evaluations, and resume data, and can execute the Cleanup page deletion operations. For a personal self-hosted tool this is acceptable. For a multi-user product or any internet-facing deployment, authentication must be added before the service role key is used.
+
+---
+
+### 9.4 Dashboard Security Boundary
+
+The dashboard enforces the following at the application level (not the database level):
+
+| Operation | Allowed via Dashboard | Notes |
+|---|---|---|
+| Read job evaluations and scores | ✅ Yes | Via read-only Supabase views |
+| Write `is_bookmarked` | ✅ Yes | Intentional — user preference |
+| Write `notes` | ✅ Yes | Intentional — user annotation |
+| Delete stale job records | ✅ Yes (Cleanup page) | Two-step confirm flow, never touches QUALIFIED/AMBIGUOUS |
+| Write evaluation scores | ❌ Never | Score columns not writable via dashboard |
+| Trigger pipeline runs | ❌ Never | No pipeline execution path in the dashboard |
+| Read `.env` or credentials | ❌ Never | Dashboard has no access to the Python backend filesystem |
+
+The Cleanup page includes a two-step Delete → Confirm flow and shows a live preview count before any deletion. Qualified and Ambiguous jobs are explicitly excluded from all cleanup rules at the API route level.
+
+---
+
+### 9.5 Operations Interface Security (OpenClaw / Telegram)
+
+OpenClaw enforces the following security controls:
+
+**User allowlist:** OpenClaw is configured with a numeric Telegram user ID in `~/.openclaw/openclaw.json` (`allowFrom` field). Only messages from that exact Telegram account are processed. Any other Telegram user messaging the bot receives no response.
+
+**AGENTS.md safety rules (always in context):**
+- Agent may only write to `config/` — never to `src/`, `scripts/`, or any other directory
+- Agent must never print `SUPABASE_SERVICE_ROLE_KEY`, `ANTHROPIC_API_KEY`, or any other API key in any Telegram message
+- All config writes require explicit user confirmation before execution
+- The agent reads config files fresh before every write — never writes from stale in-memory state
+
+**What OpenClaw can do to the filesystem:** The AGENTS.md instructions restrict file writes to `config/agent.yaml`, `config/profile.yaml`, and `config/openclaw.yaml`. No instruction permits writing to `src/`, `scripts/`, database migration files, or `.env`.
+
+**What OpenClaw cannot do:** It has no direct Supabase access. It cannot read the database, modify evaluations, or delete records. All database interactions happen inside the Python pipeline script, not through OpenClaw's exec tool.
+
+---
+
+### 9.6 What Is Never Stored
+
+| Data | Status |
+|---|---|
+| Candidate passwords or auth tokens | Never stored — no user auth system exists |
+| Raw Apify HTML responses | Stripped to plain text before insert; HTML is discarded |
+| LLM prompt text | Not stored — only the structured JSON response is stored |
+| API keys | Never stored in the database or in committed files |
+| Browser session data | Dashboard has no login, no sessions, no cookies |
+| Personal contact info from resume | The resume text is stored in `resume_versions` for evaluation; no separate extraction of name/email/phone |
+
+---
+
+### 9.7 Production Readiness Gaps
+
+For a product deployment, the following gaps must be addressed before exposing the system to multiple users or the public internet:
+
+| Gap | Severity | What It Means |
+|---|---|---|
+| Dashboard has no authentication | 🔴 Critical | Anyone who can reach the URL can read all data and delete records |
+| Dashboard uses service role key | 🔴 Critical | Should switch to anon key + RLS policies per user for multi-tenant |
+| Resume PII sent to external LLM | 🟡 High | Requires disclosure; users must consent to their resume being sent to third-party AI providers |
+| No dashboard write audit log | 🟡 Medium | Bookmarks, notes, and deletes leave no audit trail in the database |
+| Cleanup deletes are irreversible | 🟡 Medium | No soft-delete / recycle bin; deleted jobs cannot be recovered |
+| Single-user architecture | 🟡 Medium | One resume, one Telegram ID, one Supabase project — multi-user requires a redesign of the data model and auth layer |
+| OpenClaw runs locally | 🟠 Low (for now) | For a hosted product, OpenClaw would need to be moved to a server; the current setup is laptop-dependent |
+
+---
+
+## 10. What Can Be Customized
 
 | What | Where | Requires Code? |
 |---|---|---|
@@ -478,7 +622,7 @@ The backend (pipeline + scoring) runs as a Python process on any machine — lap
 
 ---
 
-## 10. Known Limitations
+## 11. Known Limitations
 
 ### 10.1 Calibrated for Technical Roles Only
 
@@ -520,7 +664,7 @@ When using free-tier providers (e.g. OpenRouter free models, Groq free tier), ra
 
 ---
 
-## 11. System Metrics and Health
+## 12. System Metrics and Health
 
 The **Run History** page in the dashboard provides full visibility into every pipeline execution:
 
@@ -536,7 +680,7 @@ The **Run History** page in the dashboard provides full visibility into every pi
 
 ---
 
-## 12. Glossary
+## 13. Glossary
 
 | Term | Meaning |
 |---|---|
