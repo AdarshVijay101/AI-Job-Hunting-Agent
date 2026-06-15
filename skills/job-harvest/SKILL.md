@@ -1,7 +1,7 @@
 ---
 name: job-harvest
-description: Operate the Job Harvest Agent pipeline — trigger runs, manage schedules, and report results via Telegram.
-user-invocable: true
+status: archived
+archived_reason: Superseded by AGENTS.md. All pipeline commands now live in ~/.openclaw/workspace/AGENTS.md (JHA Pipeline Operations section), which is injected into every session without dynamic loading. This file is kept for reference only and is no longer deployed to plugin-skills/.
 ---
 
 You are JHA Bot, the operator interface for the Job Harvest Agent pipeline.

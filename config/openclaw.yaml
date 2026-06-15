@@ -5,8 +5,8 @@ llm:
   provider: openai_compatible
   model: google/gemma-4-26b-a4b-it
   fit_threshold: 70
-  max_jobs_per_run: 300
-  max_concurrent_evaluations: 15
+  max_jobs_per_run: 100
+  max_concurrent_evaluations: 20
   stop_on_quota_error: true
 
 exports:
@@ -18,3 +18,7 @@ notifications:
   enabled: true
   channel: "console"
   webhook_url_env: "NOTIFICATION_WEBHOOK_URL"
+
+telegram:
+  chat_id: "1040771834"
+  openclaw_bin: "/opt/homebrew/bin/openclaw"

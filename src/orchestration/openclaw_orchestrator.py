@@ -8,6 +8,7 @@ import sys
 import json
 import csv
 import re
+import subprocess
 from datetime import datetime, timezone
 from pydantic import ValidationError
 
@@ -637,6 +638,22 @@ def run_notification_stage(config: dict, stats: dict, csv_path: str = None) -> d
         return _build_stage_result("Notification", "failed", 0, 0, 1, started_at, [str(e)])
 
 
+def _notify_telegram(config: dict, message: str, csv_path: str = None) -> None:
+    tg = config.get("telegram", {})
+    chat_id = tg.get("chat_id")
+    openclaw_bin = tg.get("openclaw_bin", "openclaw")
+    if not chat_id:
+        return
+    cmd = [openclaw_bin, "message", "send", "--channel", "telegram", "--target", chat_id, "--message", message]
+    if csv_path and os.path.exists(csv_path):
+        cmd += ["--media", csv_path]
+    try:
+        subprocess.run(cmd, timeout=30, check=False)
+        print(f"  Telegram notification sent to {chat_id}")
+    except Exception as e:
+        print(f"  [!] Telegram notification failed: {e}")
+
+
 def run_full_cycle(config: dict, skip_fetch: bool = False) -> dict:
     print("=== Starting OpenClaw Orchestrator ===")
     if not os.getenv("SUPABASE_URL") or not os.getenv("SUPABASE_SERVICE_ROLE_KEY"):
@@ -660,6 +677,7 @@ def run_full_cycle(config: dict, skip_fetch: bool = False) -> dict:
         results["fetch"] = fetch_res
         if fetch_res["status"] == "failed":
             print(f"Fetch failed: {fetch_res['errors']}")
+            _notify_telegram(config, f"❌ Pipeline failed at Fetch stage\n{fetch_res['errors']}")
             return results
 
         print("\n[2] Deduplicating...")
@@ -667,6 +685,7 @@ def run_full_cycle(config: dict, skip_fetch: bool = False) -> dict:
         results["dedup"] = dedup_res
         if dedup_res["status"] == "failed":
             print(f"  [!] Dedup failed: {dedup_res['errors']}")
+            _notify_telegram(config, f"❌ Pipeline failed at Dedup stage\n{dedup_res['errors']}")
             return results
 
         print("\n[3] Inserting jobs...")
@@ -674,6 +693,7 @@ def run_full_cycle(config: dict, skip_fetch: bool = False) -> dict:
         results["insert"] = insert_res
         if insert_res["status"] == "failed":
             print(f"  [!] Insert failed: {insert_res['errors']}")
+            _notify_telegram(config, f"❌ Pipeline failed at Insert stage\n{insert_res['errors']}")
             return results
 
         print("\n[4] Prefiltering...")
@@ -758,5 +778,17 @@ def run_full_cycle(config: dict, skip_fetch: bool = False) -> dict:
     print(f"Parse failures       : {stats.get('parse_failed', 0)}")
     print(f"Schema failures      : {stats.get('schema_failed', 0)}")
     print(f"Provider errors      : {stats.get('error', 0) - stats.get('parse_failed', 0) - stats.get('schema_failed', 0)}")
-    
+
+    print("\n[8] Sending Telegram notification...")
+    _notify_telegram(
+        config=config,
+        message=(
+            f"✅ Run complete\n"
+            f"Fetched: {fetch_res.get('output_count', 0)}  |  New: {insert_res.get('output_count', 0)}  |  Evaluated: {stats.get('evaluated', 0)}\n"
+            f"Qualified: {stats.get('qualified', 0)}  |  Ambiguous: {stats.get('ambiguous', 0)}"
+            f"  |  Disqualified: {stats.get('disqualified', 0)}  |  Errors: {stats.get('error', 0)}"
+        ),
+        csv_path=csv_path,
+    )
+
     return results

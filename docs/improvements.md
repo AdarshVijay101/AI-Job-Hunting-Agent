@@ -132,17 +132,87 @@ Split into two calls:
 ---
 
 ### 13. Server-Side Pagination
-**What:** Supabase PostgREST enforces a hard 1000-row cap per query (free plan cannot raise this). The dashboard currently fetches all rows client-side and paginates in memory — once the jobs table exceeds 1000 rows, pages silently show incomplete data. Fix by passing `page` + `pageSize` directly to the Supabase query using `.range()`, so each page load fetches only the 20 rows it needs.
+**What:** Supabase PostgREST enforces a hard 1000-row cap per query (free plan cannot raise this). The dashboard currently fetches all rows client-side and paginates in memory — once the jobs table exceeds 1000 rows, pages silently show incomplete data. **Already occurring:** Approved Jobs hit 847 rows within one week of use — the cap will be breached imminently.
 
 Affects all five table pages: Approved Jobs, All Jobs, ATS Summary, Runs, and any future pages.
 
-**Implementation:** Replace the full `.select("*").execute()` calls in each server component with `.select("*", { count: "exact" }).range(offset, offset + pageSize - 1).execute()`. Pass total count to the pagination component so it can render correct page numbers.
-
-**Relationship to cleanup page:** Server-side pagination handles the query limit. The cleanup page keeps underlying table sizes manageable so `.range()` offset queries stay fast at depth. Both are needed at scale.
-
 **Impact:** High — prevents silent data truncation as jobs accumulate (800+ new jobs/day at current config).
 
-**Effort:** Medium — requires updating all 5 page server components and the Pagination component to receive total count.
+**Effort:** Medium — requires updating all 5 page server components and the Pagination component. Sort state and page state must move from in-memory React state into URL search params so the server component can apply them to the Supabase query.
+
+**Relationship to cleanup page:** Server-side pagination handles the query limit. The cleanup page keeps underlying table sizes manageable so offset queries stay fast at depth. Both are needed at scale.
+
+**Relationship to Application Tracker (#14):** QUALIFIED and AMBIGUOUS jobs currently have no cleanup path — they accumulate unboundedly. #14 unlocks a cleanup rule for acted-on approved jobs. Without it, even with server-side pagination the Approved Jobs table grows without bound.
+
+---
+
+#### Pagination approach: Offset vs Cursor
+
+**Offset-based** (`LIMIT 20 OFFSET page * 20`) — simple, supports "jump to page N" UI, familiar. Gets slower at depth (Postgres scans past rows before returning results). At 5000 rows / 20 per page = 250 pages, worst-case offset is 4980 — fast with proper indexes, but degrades linearly at scale. Also has an instability bug: if new rows are inserted while browsing page 3, rows shift and one gets missed or double-counted.
+
+**Cursor-based** (`WHERE evaluated_at < :cursor ORDER BY evaluated_at DESC LIMIT 20`) — O(1) regardless of depth, stable under inserts. Tradeoff: no "jump to page N" — only next/prev. Becomes complex when sorting by non-monotonic columns (e.g. `ats_score` has many duplicates, making the cursor ambiguous).
+
+**Verdict:** Offset-based is the right call for this dashboard. Multi-column sorting (score, date, company, bucket) makes cursor-based genuinely hard to implement correctly. At realistic table sizes with the cleanup page active, offset depth never becomes a real bottleneck.
+
+**Key detail:** Every paginated query must use a stable tiebreaker (e.g. `ORDER BY date_added DESC, id DESC`). Without it, rows shift between pages on re-render and records are missed or doubled.
+
+---
+
+#### Export strategy at scale
+
+With server-side pagination, the client table only holds the current page (20 rows). `handleExport()` currently calls `exportToCsv(filtered, ...)` on the in-memory array — this breaks completely under Option B.
+
+**How generic applications handle export:**
+- **<50k rows:** Dedicated streaming API route. Server fetches all matching rows (batching Supabase queries internally: 0–999, 1000–1999, etc.) and pipes each batch into a `ReadableStream` response. Never buffers all rows in memory at once. Client triggers it with `window.location.href = '/api/export/approved?...filters'` and the browser downloads as it streams.
+- **>500k rows:** Background job — kick off, get notified when done. Overkill here.
+
+**For this codebase:** streaming export API routes are the right approach. Filters are already synced to URL params (via `router.replace`), so the export route receives the same filter state the display uses.
+
+---
+
+#### Option A — fetchAll with `.range()` batching
+
+A helper that loops range calls (0–999, 1000–1999, etc.) until it gets an empty page, then combines results. Keeps all rows in memory. Works with the existing client-side pagination component unchanged.
+
+**Tradeoff:** Defers the problem rather than solving it. N Supabase round trips instead of one, and memory pressure still grows with the table. Gets progressively slower as data accumulates — not a scalable fix.
+
+#### Option B — True server-side pagination ✅ Recommended
+
+Page components only fetch the current page's rows from Supabase. Pass `page` and sort state (from URL search params) into the query with `.range()` and `ORDER BY`. Never loads more than 20 rows at a time. Fast at any scale.
+
+**Implementation:** Replace `.select("*").execute()` with `.select("*", { count: "exact" }).range(offset, offset + pageSize - 1).execute()` in each server component. Thread `totalCount` into the Pagination component instead of deriving it from data length. Move sort column + direction from React state into URL search params. Add streaming `/api/export/*` routes for the export button.
+
+---
+
+### 14. Application Tracker
+
+**What:** Add an `application_stage` column to the `jobs` table that lets the user tag each QUALIFIED or AMBIGUOUS job with where it is in their job search process. Displayed as a dropdown in the Approved Jobs table and slide panel.
+
+**Why it's needed:** QUALIFIED and AMBIGUOUS jobs currently have no cleanup path — the cleanup page explicitly excludes them. At 847 approved jobs in one week (~120/day), the Approved Jobs table grows indefinitely with no way to prune acted-on jobs. The Application Tracker unlocks a new cleanup rule: delete QUALIFIED/AMBIGUOUS jobs where the stage is terminal (rejected, withdrawn) and older than N days.
+
+**Stages:**
+```
+saved → applied → phone_screen → interviewing → offer_received
+                                              → rejected
+                                              → withdrawn
+```
+`saved` is the default for any newly approved job (replaces the current implicit "do nothing" state). Terminal stages (`rejected`, `withdrawn`) are safe to archive via the cleanup page.
+
+**What it unlocks:**
+- Cleanup page gets a new rule: *QUALIFIED/AMBIGUOUS jobs where `application_stage IN ('rejected', 'withdrawn')` older than N days* — first time the Approved Jobs table has a pruning mechanism
+- Visibility into your actual funnel: how many saved → applied → interviews → offers
+- Natural home for the existing `is_bookmarked` flag (bookmarked = saved, effectively)
+
+**Schema change:** One new `application_stage` column on `jobs` with a `CHECK` constraint on the allowed values. Default: `'saved'`. The `is_bookmarked` column stays — it means something slightly different (pinned/starred, not stage).
+
+**Dashboard changes:**
+- Approved Jobs table: inline stage dropdown on each row (or in the slide panel)
+- Cleanup page: new rule card for terminal-stage approved jobs
+- Analytics page: funnel chart of stage distribution
+
+**Impact:** High — permanently solves approved job accumulation; also gives real visibility into the job search funnel.
+
+**Effort:** Medium — migration + API route to update stage + dropdown in ApprovedTable + new cleanup rule.
 
 ---
 
@@ -184,3 +254,4 @@ Optionally: add a CSV export retention policy that auto-deletes `outputs/opencla
 | 11 | Switch to full light mode | Low | Low–Medium | Dashboard | ✅ Superseded by #10 |
 | 12 | Dashboard cleanup page | Medium | Medium | Dashboard | ✅ Done |
 | 13 | Server-side pagination (fix 1000-row cap) | High | Medium | Dashboard | Pending |
+| 14 | Application Tracker (stage tagging for approved jobs) | High | Medium | Dashboard | Pending |

@@ -5,7 +5,7 @@ apify:
   # Shared defaults merged into every run. A run key overrides base.
   base:
     timeRange: "24h"
-    limit: 100
+    limit: 200
     includeAi: false
     includeLinkedIn: false
     descriptionType: "text"
@@ -19,6 +19,7 @@ apify:
       - "Software Engineer"
       - "Software Development Engineer"
       - "Full-Stack Engineer"
+      - "Data Analyst"
     titleExclusionSearch:
       - "Principal Software Engineer"
       - "Staff Software Engineer"
