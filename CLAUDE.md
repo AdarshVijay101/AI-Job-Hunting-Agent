@@ -16,33 +16,33 @@ Run any script from the repo root with the venv active. The `.env` file is loade
 
 ## Project Status
 
-**Both teams are complete.** The full pipeline is operational end-to-end:
+**Pipeline is fully operational end-to-end:**
 
-- **Team 1 (script pipeline):** fetch → dedup → preprocess → pre-filter. `v_openclaw_pending_jobs` is live.
-- **Team 2 (OpenClaw agent):** ATS evaluation engine with deterministic Python scoring, granular proof layer, and pluggable LLM provider. Three Supabase views serve the dashboard.
+- **Collection pipeline:** fetch → dedup → preprocess → pre-filter. `v_openclaw_pending_jobs` is live.
+- **ATS evaluation engine:** deterministic Python scoring, granular proof layer, and pluggable LLM provider. Three Supabase views serve the dashboard.
 - **Dashboard:** Next.js read-only frontend in `dashboard/`. Dockerized for deployment.
 
 ## What This Is
 
-Job Harvest Agent (JHA) — an automated pipeline that fetches job postings via Apify, applies deterministic script-based pre-filtering, then runs an OpenClaw LLM agent to score and rank remaining postings against a user's profile. The LLM is an **evidence extractor only** — Python deterministically computes all scores and decisions.
+Job Harvest Agent (JHA) — an automated pipeline that fetches job postings via Apify, applies deterministic script-based pre-filtering, then uses an LLM to score and rank remaining postings against a user's profile. The LLM is an **evidence extractor only** — Python deterministically computes all scores and decisions.
 
 ## Running the Pipeline
 
 ```bash
-# Team 1: fetch → dedup → insert → prefilter new jobs
+# Fetch → dedup → insert → prefilter new jobs
 python scripts/run_pipeline.py
 
-# Team 1: reprocess all jobs through pre-filter (e.g. after updating phrase_lists.yaml)
+# Reprocess all jobs through pre-filter (e.g. after updating phrase_lists.yaml)
 python scripts/run_pipeline.py --reprocess
 
-# Team 2: full OpenClaw evaluation cycle
-python scripts/run_openclaw_cycle.py
+# Full evaluation cycle (fetch → evaluate → export CSV)
+python scripts/run_cycle.py
 
-# Team 2: scheduler-friendly wrapper (stdout progress, cron-safe)
-python scripts/openclaw_entrypoint.py
+# Evaluation only (skip fetch/dedup/insert/prefilter)
+python scripts/run_cycle.py --skip-fetch
 
-# Team 2: with LLM override
-python scripts/openclaw_entrypoint.py --llm-provider openai --llm-model gpt-4o
+# With LLM override
+python scripts/run_cycle.py --llm-provider openai --llm-model gpt-4o
 ```
 
 ## Testing
@@ -70,7 +70,7 @@ cd dashboard && npx vitest run
                                                                           ↓
                                                                [Supabase: jobs table]
                                                                           ↓
-                                              [OpenClaw reads v_openclaw_pending_jobs]
+                                              [Pipeline reads v_openclaw_pending_jobs]
                                                                           ↓
                                         [LLM extracts evidence JSON (Pydantic-validated)]
                                                                           ↓
@@ -96,7 +96,7 @@ job-hunt-agent/
 │   ├── fetch/
 │   │   └── apify_client.py              # Apify REST fetch + field normalization
 │   ├── orchestration/
-│   │   └── openclaw_orchestrator.py     # central conductor — full lifecycle in-memory
+│   │   └── pipeline_orchestrator.py     # central conductor — full lifecycle in-memory
 │   └── pipeline/
 │       ├── deduplicator.py              # listing_link dedup + seen_count upsert
 │       ├── html_stripper.py             # regex HTML → plain text
@@ -108,9 +108,8 @@ job-hunt-agent/
 │   ├── profile.yaml                     # user eligibility flags (controls pre-filter rules)
 │   └── phrase_lists.yaml               # curated phrase lists for FR-10/11/12
 ├── scripts/
-│   ├── run_pipeline.py                  # Team 1 full pipeline runner
-│   ├── run_openclaw_cycle.py            # Team 2 manual entry point
-│   ├── openclaw_entrypoint.py           # scheduler/cron wrapper
+│   ├── run_pipeline.py                  # fetch → dedup → insert → prefilter
+│   ├── run_cycle.py                     # full pipeline entry point (fetch + evaluate + export)
 │   ├── recompute_ats_decisions.py       # re-score existing evals without LLM calls
 │   ├── evaluate_ats_accuracy.py         # precision/recall audit against gold labels
 │   └── check_llm_provider.py           # LLM config diagnostics (--dry-run-config, --live-test)
@@ -243,7 +242,7 @@ FR-12: if `clearance_eligible = true`, only "active required on day one" phrases
 
 After pre-filter: `discard` → `agent_status = 'skipped'`, `final_bucket = 'DISQUALIFIED'`; `pass/ambiguous` → `agent_status = 'pending'`.
 
-### OpenClaw evaluation flow (Team 2)
+### Evaluation flow
 
 1. Reads `v_openclaw_pending_jobs` (`prefilter_decision IN ('pass','ambiguous') AND agent_status = 'pending' AND jd IS NOT NULL`)
 2. Fires up to `max_concurrent_evaluations` LLM calls in parallel using `asyncio.gather` + `asyncio.Semaphore`. Each coroutine sends job JD + active resume to the LLM and awaits the structured JSON response.
@@ -257,7 +256,7 @@ After pre-filter: `discard` → `agent_status = 'skipped'`, `final_bucket = 'DIS
 - `config/profile.yaml` — eligibility flags; controls pre-filter rule activation
 - `config/agent.yaml` — Apify actor ID + run_input parameters
 - `config/phrase_lists.yaml` — phrase lists for FR-10/11/12; full phrases only, never single keywords
-- `config/openclaw.yaml` — OpenClaw scheduler config; key LLM settings: `max_jobs_per_run`, `max_concurrent_evaluations` (default 5), `stop_on_quota_error`
+- `config/pipeline.yaml` — pipeline config; key LLM settings: `max_jobs_per_run`, `max_concurrent_evaluations` (default 5), `stop_on_quota_error`
 
 ## Environment Variables
 

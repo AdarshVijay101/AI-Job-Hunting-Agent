@@ -11,9 +11,8 @@
 
 | Script | Purpose |
 |---|---|
-| `scripts/run_openclaw_cycle.py` | Primary entry point. Loads config, calls `run_full_cycle()`, catches uncaught exceptions and sends Telegram failure notification. |
-| `scripts/run_pipeline.py` | Team 1 script. Runs only fetch → dedup → insert → prefilter. Does not evaluate. |
-| `scripts/openclaw_entrypoint.py` | Scheduler-friendly wrapper with stdout progress reporting. Cron-safe. |
+| `scripts/run_cycle.py` | Primary entry point. Loads config, calls `run_full_cycle()`, catches uncaught exceptions. Supports `--skip-fetch` and LLM override flags. |
+| `scripts/run_pipeline.py` | Runs only fetch → dedup → insert → prefilter. Does not evaluate. |
 | `scripts/recompute_ats_decisions.py` | Re-scores existing evaluations without calling the LLM. Reads stored `raw_response` JSON and re-runs the Python scoring engine. |
 | `scripts/evaluate_ats_accuracy.py` | Runs precision/recall audit against `data/ats_gold_labels.csv`. |
 | `scripts/check_llm_provider.py` | Validates LLM config. `--dry-run-config` validates without spending tokens; `--live-test` sends one real call. |
@@ -40,10 +39,9 @@ src/
 │                                   Dispatches to Anthropic / OpenAI / DeepSeek / Qwen / Ollama based on LLM_PROVIDER env var.
 │                                   Always async (call_llm_raw_async).
 ├── orchestration/
-│   └── openclaw_orchestrator.py   Central conductor. 794 lines.
+│   └── pipeline_orchestrator.py   Central conductor.
 │                                   Stage functions: run_fetch_stage, run_dedup_stage, run_insert_stage,
-│                                   run_prefilter_stage, run_evaluation_stage, run_verification_stage,
-│                                   run_notification_stage, _notify_telegram
+│                                   run_prefilter_stage, run_evaluation_stage, run_verification_stage
 │                                   Top-level entry: run_full_cycle()
 └── pipeline/
     ├── deduplicator.py            listing_link dedup + seen_count upsert via RPC
@@ -60,17 +58,17 @@ run_full_cycle(config)
 │
 ├── [1] run_fetch_stage()
 │       Calls Apify API → returns raw job list
-│       On failure: sends Telegram ❌, returns early
+│       On failure: logs error, returns early
 │
 ├── [2] run_dedup_stage()
 │       Strips duplicate listing_link values
 │       Calls increment_seen_batch() RPC to update seen_count on existing rows
-│       On failure: sends Telegram ❌, returns early
+│       On failure: logs error, returns early
 │
 ├── [3] run_insert_stage()
 │       Bulk inserts new jobs to `jobs` table
 │       Sets agent_status = 'pending'
-│       On failure: sends Telegram ❌, returns early
+│       On failure: logs error, returns early
 │
 ├── [4] run_prefilter_stage()
 │       Reads phrase_lists.yaml + profile.yaml
@@ -97,12 +95,9 @@ run_full_cycle(config)
 ├── [6] run_verification_stage()
 │       Spot-checks that proof rows were written for valid evaluations
 │
-├── [7] Export CSV
-│       Queries v_openclaw_ranked_jobs filtered to current run's job IDs
-│       Writes CSV to config.exports.output_dir
-│
-└── [8] _notify_telegram()
-        Sends ✅ summary + CSV file to Telegram chat_id via openclaw CLI
+└── [7] Export CSV
+        Queries v_openclaw_ranked_jobs filtered to current run's job IDs
+        Writes CSV to config.exports.output_dir
 ```
 
 ### 1.4 LLM JSON Normalisation (`flatten_llm_json`)
