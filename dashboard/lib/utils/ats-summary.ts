@@ -51,58 +51,48 @@ export type AtsSummarySortColumn =
 
 export type SortDir = 'asc' | 'desc'
 
-const DECISION_ORDER: Record<string, number> = { QUALIFIED: 0, AMBIGUOUS: 1, DISQUALIFIED: 2 }
+const VALID_SORT_COLUMNS = new Set<AtsSummarySortColumn>([
+  'company_name', 'job_title', 'ats_score', 'decision',
+  'evaluated_at', 'proof_rows', 'matched_rows', 'missing_rows',
+])
 
-export function filterAtsSummaryRows(rows: AtsSummaryRow[], filters: AtsSummaryFilters): AtsSummaryRow[] {
-  const { search, decision, dateFrom, dateTo } = filters
-  const hasDate = !!(dateFrom || dateTo)
-  const q = search?.toLowerCase()
+type RawParams = Record<string, string | string[] | undefined>
 
-  return rows.filter(row => {
-    if (q && !(
-      (row.company_name ?? '').toLowerCase().includes(q) ||
-      (row.job_title ?? '').toLowerCase().includes(q)
-    )) return false
-
-    if (decision && decision !== row.decision) return false
-
-    if (hasDate) {
-      if (!row.evaluated_at) return false
-      const ts = row.evaluated_at.slice(0, 10)
-      if (dateFrom && ts < dateFrom) return false
-      if (dateTo   && ts > dateTo)   return false
-    }
-
-    return true
-  })
+function sp(params: RawParams, key: string): string | undefined {
+  const v = params[key]
+  return Array.isArray(v) ? v[0] : v
 }
 
-export function sortAtsSummaryRows(
-  rows: AtsSummaryRow[],
-  column: AtsSummarySortColumn,
-  dir: SortDir,
-): AtsSummaryRow[] {
-  return [...rows].sort((a, b) => {
-    let cmp = 0
+export interface ParsedAtsSummaryParams {
+  page: number
+  pageSize: number
+  sort: AtsSummarySortColumn
+  dir: SortDir
+  filters: AtsSummaryFilters
+}
 
-    if (column === 'ats_score') {
-      cmp = (a.ats_score ?? 0) - (b.ats_score ?? 0)
-    } else if (column === 'decision') {
-      cmp = (DECISION_ORDER[a.decision ?? ''] ?? 99) - (DECISION_ORDER[b.decision ?? ''] ?? 99)
-    } else if (column === 'evaluated_at') {
-      cmp = (a.evaluated_at ?? '').localeCompare(b.evaluated_at ?? '')
-    } else if (column === 'proof_rows') {
-      cmp = a.proof_rows - b.proof_rows
-    } else if (column === 'matched_rows') {
-      cmp = a.matched_rows - b.matched_rows
-    } else if (column === 'missing_rows') {
-      cmp = a.missing_rows - b.missing_rows
-    } else {
-      const av = ((a[column] as string | null) ?? '').toLowerCase()
-      const bv = ((b[column] as string | null) ?? '').toLowerCase()
-      cmp = av.localeCompare(bv)
-    }
+export function parseAtsSummaryParams(params: RawParams): ParsedAtsSummaryParams {
+  const rawPage = parseInt(sp(params, 'page') ?? '', 10)
+  const page = Number.isFinite(rawPage) && rawPage > 0 ? rawPage : 1
 
-    return dir === 'asc' ? cmp : -cmp
-  })
+  const rawSize = parseInt(sp(params, 'page_size') ?? '', 10)
+  const pageSize = [25, 50, 100].includes(rawSize) ? rawSize
+    : rawSize > 100 ? 100
+    : 25
+
+  const rawSort = sp(params, 'sort') ?? ''
+  const sort: AtsSummarySortColumn = VALID_SORT_COLUMNS.has(rawSort as AtsSummarySortColumn)
+    ? (rawSort as AtsSummarySortColumn)
+    : 'evaluated_at'
+
+  const rawDir = sp(params, 'dir')
+  const dir: SortDir = rawDir === 'asc' ? 'asc' : 'desc'
+
+  const filters: AtsSummaryFilters = {}
+  const search   = sp(params, 'search');   if (search)   filters.search   = search
+  const decision = sp(params, 'decision'); if (decision) filters.decision  = decision
+  const dateFrom = sp(params, 'from');     if (dateFrom) filters.dateFrom  = dateFrom
+  const dateTo   = sp(params, 'to');       if (dateTo)   filters.dateTo    = dateTo
+
+  return { page, pageSize, sort, dir, filters }
 }

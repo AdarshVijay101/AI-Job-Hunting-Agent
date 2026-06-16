@@ -144,6 +144,8 @@ Affects all five table pages: Approved Jobs, All Jobs, ATS Summary, Runs, and an
 
 **Relationship to Application Tracker (#14):** QUALIFIED and AMBIGUOUS jobs currently have no cleanup path — they accumulate unboundedly. #14 unlocks a cleanup rule for acted-on approved jobs. Without it, even with server-side pagination the Approved Jobs table grows without bound.
 
+**Implementation:** Applied to `/jobs`, `/approved`, and `/ats-summary` pages. Server components read all URL params (filters + sort + page + page_size) via `parseJobsParams` / `parseApprovedParams` / `parseAtsSummaryParams` pure utility functions. Supabase queries use `.range()` for the page slice and `{ count: 'exact', head: true }` for the total. For `/jobs`, evaluations are fetched only for the current page's job IDs (`.in('job_id', ids)`). Client table components replaced `useMemo` filter/sort with `router.replace()` on every interaction; text search debounced 300 ms to avoid a server round-trip per keystroke. Streaming export routes at `/api/jobs/export`, `/api/approved/export`, `/api/ats-summary/export` batch-fetch all matching rows in 1,000-row chunks and return `text/csv`. Page size options changed to 25/50/100. Fixed a `Pagination` component bug where `onPageSize` and `onPage(1)` were both called on size change, causing the second call to overwrite the URL with stale state. Commits on `dev-phase2.1`.
+
 ---
 
 #### Pagination approach: Offset vs Cursor
@@ -362,7 +364,7 @@ Optionally: add a CSV export retention policy that auto-deletes `outputs/opencla
 | 10 | Light/Dark mode toggle | Low | Medium | Dashboard | ✅ Done |
 | 11 | Switch to full light mode | Low | Low–Medium | Dashboard | ✅ Superseded by #10 |
 | 12 | Dashboard cleanup page | Medium | Medium | Dashboard | ✅ Done |
-| 13 | Server-side pagination (fix 1000-row cap) | High | Medium | Dashboard | Pending |
+| 13 | Server-side pagination (fix 1000-row cap) | High | Medium | Dashboard | ✅ Done |
 | 14 | Application Tracker (stage tagging for approved jobs) | High | Medium | Dashboard | Pending |
 | 15 | Authentication & Access Control | Critical | Medium | Product | Pending |
 | 16 | API error response sanitization | Medium | Low | Product / Security | Pending |

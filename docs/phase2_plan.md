@@ -2,7 +2,7 @@ Primary Task before we start Phase 2: Disable any mention of Openclaw Agent/ Mes
 
 Phase 2:
 **Phase 2.1: Single-User Foundation & Hardening**
-1. **Server-Side Pagination & Streaming Export (Improvement #13):** Implement Supabase `.range()` queries and URL-based state to resolve the 1,000-row limit.
+1. **Server-Side Pagination & Streaming Export (Improvement #13):** ✅ Done — Supabase `.range()` + `count: exact` on all three table pages (`/jobs`, `/approved`, `/ats-summary`). All state (filters + sort + page + page_size) in URL params. Streaming export API routes at `/api/jobs/export`, `/api/approved/export`, `/api/ats-summary/export`. Page size options 25/50/100.
 2. **Application Tracker & Retention Pruning (Improvement #14):** Add the `application_stage` column and update the Cleanup page to prune terminal jobs.
 3. **API Error Sanitization (Improvement #16):** Mask raw PostgreSQL errors in Next.js API routes to prevent schema information leakage.
 4. **Prompt Caching (Improvement #1):** Add `cache_control` headers to the LLM client to reduce token costs per run.

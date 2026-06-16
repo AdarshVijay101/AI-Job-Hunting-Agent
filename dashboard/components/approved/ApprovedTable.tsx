@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useMemo, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { useRouter, usePathname } from 'next/navigation'
 import { ExternalLink, ChevronUp, ChevronDown, ChevronsUpDown, Download } from 'lucide-react'
 import { SlidePanel } from '@/components/ui/SlidePanel'
@@ -9,17 +9,18 @@ import { EmptyState } from '@/components/ui/EmptyState'
 import { Pagination } from '@/components/ui/Pagination'
 import { DateRangePicker } from '@/components/ui/DateRangePicker'
 import { ProofDrawer } from '@/components/proof/ProofDrawer'
-import {
-  filterApprovedJobs, sortApprovedJobs,
-  type ApprovedJob, type ApprovedFilters, type SortColumn, type SortDir,
-} from '@/lib/utils/approved'
 import { formatScore, formatDate, formatDateIso } from '@/lib/utils/transforms'
-import { exportToCsv } from '@/lib/utils/export'
+import type { ApprovedJob, ApprovedFilters, SortColumn, SortDir } from '@/lib/utils/approved'
 
 interface Props {
   jobs: ApprovedJob[]
+  total: number
   sources: string[]
   initialFilters?: ApprovedFilters
+  initialPage?: number
+  initialPageSize?: number
+  initialSort?: SortColumn
+  initialDir?: SortDir
 }
 
 function ScoreBar({ label, value }: { label: string; value: number | null }) {
@@ -31,10 +32,7 @@ function ScoreBar({ label, value }: { label: string; value: number | null }) {
         <span className="tabular-nums text-zinc-700 dark:text-zinc-300">{formatScore(value)}</span>
       </div>
       <div className="h-1.5 rounded-full bg-gray-200 dark:bg-zinc-800">
-        <div
-          className="h-1.5 rounded-full bg-indigo-500"
-          style={{ width: `${v}%` }}
-        />
+        <div className="h-1.5 rounded-full bg-indigo-500" style={{ width: `${v}%` }} />
       </div>
     </div>
   )
@@ -172,65 +170,99 @@ function SortIcon({ column, sortCol, sortDir }: { column: SortColumn | null; sor
     : <ChevronDown size={12} className="text-indigo-500 dark:text-indigo-400" />
 }
 
-export function ApprovedTable({ jobs, sources, initialFilters = {} }: Props) {
+export function ApprovedTable({
+  jobs,
+  total,
+  sources,
+  initialFilters = {},
+  initialPage = 1,
+  initialPageSize = 25,
+  initialSort = 'ats_score',
+  initialDir = 'desc',
+}: Props) {
   const router   = useRouter()
   const pathname = usePathname()
+
   const [filters, setFilters]         = useState<ApprovedFilters>(initialFilters)
-  const [page, setPage]               = useState(1)
-  const [pageSize, setPageSize]       = useState(20)
+  const [searchText, setSearchText]   = useState(initialFilters.search ?? '')
+  const [page, setPage]               = useState(initialPage)
+  const [pageSize, setPageSize]       = useState(initialPageSize)
+  const [sortCol, setSortCol]         = useState<SortColumn>(initialSort)
+  const [sortDir, setSortDir]         = useState<SortDir>(initialDir)
   const [selected, setSelected]       = useState<ApprovedJob | null>(null)
   const [proofEvalId, setProofEvalId] = useState<string | null>(null)
-  const [sortCol, setSortCol]         = useState<SortColumn>('ats_score')
-  const [sortDir, setSortDir]         = useState<SortDir>('desc')
+  const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
-  const filtered = useMemo(() => {
-    const f = filterApprovedJobs(jobs, filters)
-    return sortApprovedJobs(f, sortCol, sortDir)
-  }, [jobs, filters, sortCol, sortDir])
-
-  const paginated = useMemo(
-    () => filtered.slice((page - 1) * pageSize, page * pageSize),
-    [filtered, page, pageSize]
-  )
-
-  useEffect(() => {
-    const p = new URLSearchParams()
-    if (filters.search)         p.set('search',       filters.search)
-    if (filters.source)         p.set('source',       filters.source)
-    if (filters.decision)       p.set('decision',     filters.decision)
-    if (filters.evaluatedFrom)  p.set('eval_from',    filters.evaluatedFrom)
-    if (filters.evaluatedTo)    p.set('eval_to',      filters.evaluatedTo)
-    if (filters.postedFrom)     p.set('posted_from',  filters.postedFrom)
-    if (filters.postedTo)       p.set('posted_to',    filters.postedTo)
-    const qs = p.toString()
+  function pushUrl(f: ApprovedFilters, p: number, ps: number, sc: SortColumn, sd: SortDir) {
+    const params = new URLSearchParams()
+    if (f.search)         params.set('search',       f.search)
+    if (f.source)         params.set('source',       f.source)
+    if (f.decision)       params.set('decision',     f.decision)
+    if (f.evaluatedFrom)  params.set('eval_from',    f.evaluatedFrom)
+    if (f.evaluatedTo)    params.set('eval_to',      f.evaluatedTo)
+    if (f.postedFrom)     params.set('posted_from',  f.postedFrom)
+    if (f.postedTo)       params.set('posted_to',    f.postedTo)
+    if (p > 1)            params.set('page',         String(p))
+    if (ps !== 25)        params.set('page_size',    String(ps))
+    if (sc !== 'ats_score') params.set('sort',       sc)
+    if (sd !== 'desc')    params.set('dir',          sd)
+    const qs = params.toString()
     router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false })
-  }, [filters, pathname, router])
+  }
 
   function updateFilters(updater: (f: ApprovedFilters) => ApprovedFilters) {
-    setFilters(updater)
+    const next = updater(filters)
+    setFilters(next)
+    pushUrl(next, 1, pageSize, sortCol, sortDir)
     setPage(1)
+  }
+
+  function handleSearchChange(value: string) {
+    setSearchText(value)
+    if (debounceRef.current) clearTimeout(debounceRef.current)
+    debounceRef.current = setTimeout(() => {
+      const next = { ...filters, search: value || undefined }
+      setFilters(next)
+      pushUrl(next, 1, pageSize, sortCol, sortDir)
+      setPage(1)
+    }, 300)
   }
 
   function handleSort(col: SortColumn | null) {
     if (!col) return
-    if (col === sortCol) setSortDir(d => d === 'asc' ? 'desc' : 'asc')
-    else { setSortCol(col); setSortDir('desc') }
+    const nextDir: SortDir = col === sortCol && sortDir === 'desc' ? 'asc' : 'desc'
+    setSortCol(col)
+    setSortDir(nextDir)
+    pushUrl(filters, 1, pageSize, col, nextDir)
+    setPage(1)
+  }
+
+  function handlePage(p: number) {
+    setPage(p)
+    pushUrl(filters, p, pageSize, sortCol, sortDir)
+  }
+
+  function handlePageSize(ps: number) {
+    setPageSize(ps)
+    pushUrl(filters, 1, ps, sortCol, sortDir)
     setPage(1)
   }
 
   function handleExport() {
-    exportToCsv(filtered, [
-      { header: 'Company',   value: r => r.company_name ?? '' },
-      { header: 'Role',      value: r => r.job_title ?? '' },
-      { header: 'Location',  value: r => r.location ?? '' },
-      { header: 'Source',    value: r => r.source },
-      { header: 'Score',     value: r => r.ats_score.toString() },
-      { header: 'Decision',  value: r => r.decision },
-      { header: 'Posted',    value: r => formatDateIso(r.posted_at) },
-      { header: 'Evaluated', value: r => formatDateIso(r.evaluated_at) },
-      { header: 'Link',      value: r => r.listing_link ?? '' },
-    ], 'approved-jobs.csv')
+    const params = new URLSearchParams()
+    if (filters.search)        params.set('search',      filters.search)
+    if (filters.source)        params.set('source',      filters.source)
+    if (filters.decision)      params.set('decision',    filters.decision)
+    if (filters.evaluatedFrom) params.set('eval_from',   filters.evaluatedFrom)
+    if (filters.evaluatedTo)   params.set('eval_to',     filters.evaluatedTo)
+    if (filters.postedFrom)    params.set('posted_from', filters.postedFrom)
+    if (filters.postedTo)      params.set('posted_to',   filters.postedTo)
+    params.set('sort', sortCol)
+    params.set('dir', sortDir)
+    window.location.href = `/api/approved/export?${params.toString()}`
   }
+
+  useEffect(() => { setSearchText(filters.search ?? '') }, [filters.search])
 
   const hasFilters = !!(filters.search || filters.source || filters.decision || filters.evaluatedFrom || filters.evaluatedTo || filters.postedFrom || filters.postedTo)
 
@@ -243,25 +275,17 @@ export function ApprovedTable({ jobs, sources, initialFilters = {} }: Props) {
         <input
           type="text"
           placeholder="Company / Role…"
-          value={filters.search ?? ''}
-          onChange={e => updateFilters(f => ({ ...f, search: e.target.value }))}
+          value={searchText}
+          onChange={e => handleSearchChange(e.target.value)}
           className={inputCls}
         />
 
-        <select
-          value={filters.source ?? ''}
-          onChange={e => updateFilters(f => ({ ...f, source: e.target.value }))}
-          className={inputCls}
-        >
+        <select value={filters.source ?? ''} onChange={e => updateFilters(f => ({ ...f, source: e.target.value || undefined }))} className={inputCls}>
           <option value="">All sources</option>
           {sources.map(s => <option key={s} value={s}>{s}</option>)}
         </select>
 
-        <select
-          value={filters.decision ?? ''}
-          onChange={e => updateFilters(f => ({ ...f, decision: e.target.value }))}
-          className={inputCls}
-        >
+        <select value={filters.decision ?? ''} onChange={e => updateFilters(f => ({ ...f, decision: e.target.value || undefined }))} className={inputCls}>
           <option value="">All decisions</option>
           <option value="QUALIFIED">Qualified</option>
           <option value="AMBIGUOUS">Ambiguous</option>
@@ -271,18 +295,23 @@ export function ApprovedTable({ jobs, sources, initialFilters = {} }: Props) {
           label="Evaluated"
           from={filters.evaluatedFrom}
           to={filters.evaluatedTo}
-          onChange={(from, to) => updateFilters(f => ({ ...f, evaluatedFrom: from, evaluatedTo: to }))}
+          onChange={(from, to) => updateFilters(f => ({ ...f, evaluatedFrom: from || undefined, evaluatedTo: to || undefined }))}
         />
         <DateRangePicker
           label="Posted"
           from={filters.postedFrom}
           to={filters.postedTo}
-          onChange={(from, to) => updateFilters(f => ({ ...f, postedFrom: from, postedTo: to }))}
+          onChange={(from, to) => updateFilters(f => ({ ...f, postedFrom: from || undefined, postedTo: to || undefined }))}
         />
 
         {hasFilters && (
           <button
-            onClick={() => { setFilters({}); setPage(1) }}
+            onClick={() => {
+              setFilters({})
+              setSearchText('')
+              setPage(1)
+              pushUrl({}, 1, pageSize, sortCol, sortDir)
+            }}
             className="h-7 rounded border border-gray-300 bg-white px-2 text-xs text-zinc-500 hover:text-zinc-900 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-400 dark:hover:text-zinc-100 transition-colors"
           >
             Clear
@@ -290,10 +319,10 @@ export function ApprovedTable({ jobs, sources, initialFilters = {} }: Props) {
         )}
 
         <div className="ml-auto flex items-center gap-2">
-          <span className="text-xs text-zinc-500">{filtered.length} job{filtered.length !== 1 ? 's' : ''}</span>
+          <span className="text-xs text-zinc-500">{total} job{total !== 1 ? 's' : ''}</span>
           <button
             onClick={handleExport}
-            disabled={filtered.length === 0}
+            disabled={total === 0}
             className="flex items-center gap-1 h-7 rounded border border-gray-300 bg-white px-2 text-xs text-zinc-500 hover:text-zinc-900 disabled:opacity-40 disabled:cursor-not-allowed dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-400 dark:hover:text-zinc-100 transition-colors"
           >
             <Download size={11} /> Export
@@ -302,11 +331,11 @@ export function ApprovedTable({ jobs, sources, initialFilters = {} }: Props) {
       </div>
 
       {/* Table */}
-      {filtered.length === 0 ? (
+      {jobs.length === 0 ? (
         <EmptyState title={hasFilters ? 'No jobs match these filters' : 'No approved jobs yet'} />
       ) : (
         <>
-          <div className="rounded-lg border border-gray-200 dark:border-zinc-800 bg-white dark:bg-zinc-900/50 overflow-hidden">
+          <div className="rounded-lg border border-gray-200 dark:border-zinc-800 bg-white dark:bg-zinc-900/50 overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b border-gray-200 dark:border-zinc-800">
@@ -325,7 +354,7 @@ export function ApprovedTable({ jobs, sources, initialFilters = {} }: Props) {
                 </tr>
               </thead>
               <tbody>
-                {paginated.map(job => (
+                {jobs.map(job => (
                   <tr
                     key={job.job_id}
                     onClick={() => setSelected(job)}
@@ -358,13 +387,7 @@ export function ApprovedTable({ jobs, sources, initialFilters = {} }: Props) {
               </tbody>
             </table>
           </div>
-          <Pagination
-            total={filtered.length}
-            page={page}
-            pageSize={pageSize}
-            onPage={setPage}
-            onPageSize={setPageSize}
-          />
+          <Pagination total={total} page={page} pageSize={pageSize} onPage={handlePage} onPageSize={handlePageSize} />
         </>
       )}
 

@@ -42,59 +42,53 @@ export interface ApprovedFilters {
   postedTo?: string
 }
 
-export function filterApprovedJobs(jobs: ApprovedJob[], filters: ApprovedFilters): ApprovedJob[] {
-  const { search, source, decision, evaluatedFrom, evaluatedTo, postedFrom, postedTo } = filters
-  const q = search?.toLowerCase()
-
-  return jobs.filter(job => {
-    if (q && !(
-      (job.company_name ?? '').toLowerCase().includes(q) ||
-      (job.job_title ?? '').toLowerCase().includes(q)
-    )) return false
-    if (source   && source   !== job.source)   return false
-    if (decision && decision !== job.decision) return false
-
-    if (evaluatedFrom || evaluatedTo) {
-      if (!job.evaluated_at) return false
-      const ts = job.evaluated_at.slice(0, 10)
-      if (evaluatedFrom && ts < evaluatedFrom) return false
-      if (evaluatedTo   && ts > evaluatedTo)   return false
-    }
-
-    if (postedFrom || postedTo) {
-      if (!job.posted_at) return false
-      const ts = job.posted_at.slice(0, 10)
-      if (postedFrom && ts < postedFrom) return false
-      if (postedTo   && ts > postedTo)   return false
-    }
-
-    return true
-  })
-}
-
 export type SortColumn = 'company_name' | 'job_title' | 'ats_score' | 'decision' | 'evaluated_at' | 'posted_at'
 export type SortDir = 'asc' | 'desc'
 
-const DECISION_ORDER: Record<string, number> = { QUALIFIED: 0, AMBIGUOUS: 1, DISQUALIFIED: 2 }
+const VALID_SORT_COLUMNS = new Set<SortColumn>([
+  'company_name', 'job_title', 'ats_score', 'decision', 'evaluated_at', 'posted_at',
+])
 
-export function sortApprovedJobs(jobs: ApprovedJob[], column: SortColumn, dir: SortDir): ApprovedJob[] {
-  return [...jobs].sort((a, b) => {
-    let cmp = 0
+type RawParams = Record<string, string | string[] | undefined>
 
-    if (column === 'ats_score') {
-      cmp = (a.ats_score ?? 0) - (b.ats_score ?? 0)
-    } else if (column === 'decision') {
-      cmp = (DECISION_ORDER[a.decision] ?? 99) - (DECISION_ORDER[b.decision] ?? 99)
-    } else if (column === 'evaluated_at') {
-      cmp = (a.evaluated_at ?? '').localeCompare(b.evaluated_at ?? '')
-    } else if (column === 'posted_at') {
-      cmp = (a.posted_at ?? '').localeCompare(b.posted_at ?? '')
-    } else {
-      const av = (a[column] ?? '').toLowerCase()
-      const bv = (b[column] ?? '').toLowerCase()
-      cmp = av.localeCompare(bv)
-    }
+function sp(params: RawParams, key: string): string | undefined {
+  const v = params[key]
+  return Array.isArray(v) ? v[0] : v
+}
 
-    return dir === 'asc' ? cmp : -cmp
-  })
+export interface ParsedApprovedParams {
+  page: number
+  pageSize: number
+  sort: SortColumn
+  dir: SortDir
+  filters: ApprovedFilters
+}
+
+export function parseApprovedParams(params: RawParams): ParsedApprovedParams {
+  const rawPage = parseInt(sp(params, 'page') ?? '', 10)
+  const page = Number.isFinite(rawPage) && rawPage > 0 ? rawPage : 1
+
+  const rawSize = parseInt(sp(params, 'page_size') ?? '', 10)
+  const pageSize = [25, 50, 100].includes(rawSize) ? rawSize
+    : rawSize > 100 ? 100
+    : 25
+
+  const rawSort = sp(params, 'sort') ?? ''
+  const sort: SortColumn = VALID_SORT_COLUMNS.has(rawSort as SortColumn)
+    ? (rawSort as SortColumn)
+    : 'ats_score'
+
+  const rawDir = sp(params, 'dir')
+  const dir: SortDir = rawDir === 'asc' ? 'asc' : 'desc'
+
+  const filters: ApprovedFilters = {}
+  const search       = sp(params, 'search');    if (search)      filters.search        = search
+  const source       = sp(params, 'source');    if (source)      filters.source        = source
+  const decision     = sp(params, 'decision');  if (decision)    filters.decision      = decision
+  const evalFrom     = sp(params, 'eval_from'); if (evalFrom)    filters.evaluatedFrom = evalFrom
+  const evalTo       = sp(params, 'eval_to');   if (evalTo)      filters.evaluatedTo   = evalTo
+  const postedFrom   = sp(params, 'posted_from');if(postedFrom)  filters.postedFrom    = postedFrom
+  const postedTo     = sp(params, 'posted_to'); if (postedTo)    filters.postedTo      = postedTo
+
+  return { page, pageSize, sort, dir, filters }
 }
