@@ -37,7 +37,7 @@ async function fetchJobsPage(searchParams: SearchParams): Promise<{ jobs: AllJob
       sb.from('jobs').select(
         'id, source, company_name, job_title, location, listing_link, posted_at, date_added, ' +
         'prefilter_decision, agent_status, final_bucket, latest_ats_score, latest_evaluated_at, ' +
-        'prefilter_reasons, disqualifier_flags, jd'
+        'prefilter_reasons, disqualifier_flags, jd, application_stage'
       )
     ).order(sort, { ascending: dir === 'asc' }).range(from, to),
     sb.from('jobs').select('source').not('source', 'is', null),

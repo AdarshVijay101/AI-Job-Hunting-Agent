@@ -8,6 +8,7 @@ import { Badge } from '@/components/ui/Badge'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { Pagination } from '@/components/ui/Pagination'
 import { DateRangePicker } from '@/components/ui/DateRangePicker'
+import { getStageStyle } from '@/lib/ui/status-styles'
 import { formatScore, formatDate, formatDateIso } from '@/lib/utils/transforms'
 import type { AllJob, AllJobFilters, AllJobSortColumn, AllJobSortDir } from '@/lib/utils/jobs'
 
@@ -57,6 +58,7 @@ const COLUMNS: { key: AllJobSortColumn | null; label: string }[] = [
   { key: 'agent_status',       label: 'Agent' },
   { key: 'final_bucket',       label: 'Bucket' },
   { key: 'latest_ats_score',   label: 'Score' },
+  { key: null,                 label: 'Stage' },
   { key: 'posted_at',         label: 'Posted' },
   { key: 'date_added',        label: 'Added' },
 ]
@@ -420,6 +422,11 @@ export function JobsTable({
                     <td className="px-4 py-3"><Badge value={job.agent_status} /></td>
                     <td className="px-4 py-3">{job.final_bucket ? <Badge value={job.final_bucket} /> : <span className="text-xs text-zinc-400 dark:text-zinc-600">—</span>}</td>
                     <td className="px-4 py-3 text-xs tabular-nums text-zinc-500 dark:text-zinc-400">{formatScore(job.latest_ats_score)}</td>
+                    <td className="px-4 py-3">
+                      <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium ${getStageStyle(job.application_stage)}`}>
+                        {job.application_stage.replace('_', ' ')}
+                      </span>
+                    </td>
                     <td className="px-4 py-3 text-xs text-zinc-500 dark:text-zinc-400">{formatDate(job.posted_at)}</td>
                     <td className="px-4 py-3 text-xs text-zinc-500 dark:text-zinc-400">{formatDate(job.date_added)}</td>
                   </tr>

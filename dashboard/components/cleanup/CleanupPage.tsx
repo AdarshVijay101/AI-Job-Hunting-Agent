@@ -3,7 +3,7 @@
 import { useState, useEffect, useCallback } from 'react'
 import { Trash2, RefreshCw, AlertTriangle } from 'lucide-react'
 
-type Rule = 'pending' | 'disqualified' | 'skipped' | 'error'
+type Rule = 'pending' | 'disqualified' | 'skipped' | 'error' | 'terminal'
 
 interface RuleConfig {
   rule: Rule
@@ -37,15 +37,21 @@ const RULES: RuleConfig[] = [
     description: 'Failed during LLM evaluation — schema or API errors.',
     defaultDays: 3,
   },
+  {
+    rule: 'terminal',
+    label: 'Terminal Applications',
+    description: 'Rejected, withdrawn, or not-applied jobs older than the threshold.',
+    defaultDays: 30,
+  },
 ]
 
 type Counts   = Record<Rule, number | null>
 type DaysMap  = Record<Rule, number>
 type Results  = Record<Rule, { deleted: number; at: string } | null>
 
-const DEFAULT_DAYS: DaysMap = { pending: 7, disqualified: 14, skipped: 7, error: 3 }
-const EMPTY_COUNTS: Counts  = { pending: null, disqualified: null, skipped: null, error: null }
-const EMPTY_RESULTS: Results = { pending: null, disqualified: null, skipped: null, error: null }
+const DEFAULT_DAYS: DaysMap  = { pending: 7, disqualified: 14, skipped: 7, error: 3, terminal: 30 }
+const EMPTY_COUNTS: Counts   = { pending: null, disqualified: null, skipped: null, error: null, terminal: null }
+const EMPTY_RESULTS: Results = { pending: null, disqualified: null, skipped: null, error: null, terminal: null }
 
 function plural(n: number, word: string) {
   return `${n} ${word}${n !== 1 ? 's' : ''}`
@@ -70,6 +76,7 @@ export function CleanupPage() {
         disqualified: String(d.disqualified),
         skipped:      String(d.skipped),
         error:        String(d.error),
+        terminal:     String(d.terminal),
       })
       const res  = await fetch(`/api/cleanup/preview?${params}`)
       const data = await res.json()
@@ -123,9 +130,8 @@ export function CleanupPage() {
       <div className="flex items-start gap-3 rounded-lg border border-amber-200 dark:border-amber-800/60 bg-amber-50 dark:bg-amber-950/30 px-4 py-3 text-xs text-amber-700 dark:text-amber-400">
         <AlertTriangle size={14} className="shrink-0 mt-0.5" />
         <p>
-          <span className="font-medium">Qualified and Ambiguous jobs are never touched.</span>{' '}
-          These rules only target stale records that are safe to remove.
-          Deletions are permanent.
+          <span className="font-medium">Qualified and Ambiguous jobs are never touched</span> unless you explicitly moved them to a terminal stage (rejected, withdrawn, not applied).{' '}
+          All deletions are permanent.
         </p>
       </div>
 

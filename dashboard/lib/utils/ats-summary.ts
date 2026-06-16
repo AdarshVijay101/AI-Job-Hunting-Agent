@@ -30,6 +30,8 @@ export interface AtsSummaryRow {
   required_matched_rows: number
   preferred_rows: number
   preferred_matched_rows: number
+  application_stage: string
+  notes: string | null
 }
 
 export interface AtsSummaryFilters {

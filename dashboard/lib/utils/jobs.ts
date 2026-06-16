@@ -15,6 +15,7 @@ export interface AllJob {
   prefilter_reasons: { reason_code: string; reason_text: string }[] | null
   disqualifier_flags: { reason_code: string; reason_text: string }[] | null
   jd: string | null
+  application_stage: string
   // dimension scores — merged from job_evaluations (is_latest=true), null if not yet evaluated
   evaluation_id: string | null
   tech_stack_score: number | null

@@ -86,4 +86,13 @@ describe('parseApprovedParams', () => {
   it('handles array searchParam values by taking first element', () => {
     expect(parseApprovedParams({ source: ['LinkedIn', 'Indeed'] }).filters.source).toBe('LinkedIn')
   })
+
+  it('passes stage filter through unchanged', () => {
+    expect(parseApprovedParams({ stage: 'applied' }).filters.stage).toBe('applied')
+  })
+
+  it('omits stage from filters when not provided', () => {
+    const r = parseApprovedParams({ decision: 'QUALIFIED' })
+    expect('stage' in r.filters).toBe(false)
+  })
 })

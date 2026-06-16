@@ -8,6 +8,7 @@ import { EmptyState } from '@/components/ui/EmptyState'
 import { Pagination } from '@/components/ui/Pagination'
 import { DateRangePicker } from '@/components/ui/DateRangePicker'
 import { ProofDrawer } from '@/components/proof/ProofDrawer'
+import { getStageStyle } from '@/lib/ui/status-styles'
 import { formatScore, formatDate, formatDateIso } from '@/lib/utils/transforms'
 import type { AtsSummaryRow, AtsSummaryFilters, AtsSummarySortColumn, SortDir } from '@/lib/utils/ats-summary'
 
@@ -27,6 +28,7 @@ const COLUMNS: { key: AtsSummarySortColumn | null; label: string }[] = [
   { key: null,           label: 'Resume'       },
   { key: 'ats_score',    label: 'Score'        },
   { key: 'decision',     label: 'Decision'     },
+  { key: null,           label: 'Stage'        },
   { key: 'proof_rows',   label: 'Requirements' },
   { key: 'matched_rows', label: 'Met'          },
   { key: 'missing_rows', label: 'Gaps'         },
@@ -59,7 +61,8 @@ export function AtsSummaryTable({
   const [searchText, setSearchText] = useState(initialFilters.search ?? '')
   const [page, setPage]             = useState(initialPage)
   const [pageSize, setPageSize]     = useState(initialPageSize)
-  const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [selectedId, setSelectedId]   = useState<string | null>(null)
+  const [selectedNotes, setSelectedNotes] = useState<string | null>(null)
   const [sortCol, setSortCol]       = useState<AtsSummarySortColumn>(initialSort)
   const [sortDir, setSortDir]       = useState<SortDir>(initialDir)
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -135,7 +138,7 @@ export function AtsSummaryTable({
 
   return (
     <>
-      <ProofDrawer evaluationId={selectedId} onClose={() => setSelectedId(null)} />
+      <ProofDrawer evaluationId={selectedId} notes={selectedNotes} onClose={() => { setSelectedId(null); setSelectedNotes(null) }} />
 
       {/* Filter toolbar */}
       <div className="mb-4 flex flex-wrap items-center gap-2">
@@ -218,7 +221,11 @@ export function AtsSummaryTable({
                 {rows.map(row => (
                   <tr
                     key={row.evaluation_id}
-                    onClick={() => setSelectedId(prev => prev === row.evaluation_id ? null : row.evaluation_id)}
+                    onClick={() => {
+                      const next = selectedId === row.evaluation_id ? null : row.evaluation_id
+                      setSelectedId(next)
+                      setSelectedNotes(next ? (row.notes ?? null) : null)
+                    }}
                     className={`cursor-pointer border-b border-gray-200/50 dark:border-zinc-800/50 last:border-0 transition-colors ${
                       selectedId === row.evaluation_id
                         ? 'bg-gray-100 dark:bg-zinc-800/60'
@@ -244,6 +251,11 @@ export function AtsSummaryTable({
                     <td className="px-4 py-3 text-xs text-zinc-500 dark:text-zinc-400">{row.resume_name ?? '—'}</td>
                     <td className="px-4 py-3 text-xs tabular-nums text-zinc-700 dark:text-zinc-200">{formatScore(row.ats_score)}</td>
                     <td className="px-4 py-3"><Badge value={row.decision ?? ''} /></td>
+                    <td className="px-4 py-3">
+                      <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium ${getStageStyle(row.application_stage)}`}>
+                        {row.application_stage.replace('_', ' ')}
+                      </span>
+                    </td>
                     <td className="px-4 py-3 text-xs tabular-nums text-zinc-500 dark:text-zinc-400">{row.proof_rows}</td>
                     <td className="px-4 py-3 text-xs tabular-nums text-green-600 dark:text-green-400">{row.matched_rows}</td>
                     <td className="px-4 py-3 text-xs tabular-nums text-amber-600 dark:text-amber-400">{row.missing_rows}</td>

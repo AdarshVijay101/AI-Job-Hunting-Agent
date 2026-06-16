@@ -23,6 +23,8 @@ async function countRule(
     query = query.eq('agent_status', 'skipped').lte('date_added', cutoff)
   } else if (rule === 'error') {
     query = query.eq('agent_status', 'error').lte('date_added', cutoff)
+  } else if (rule === 'terminal') {
+    query = query.in('application_stage', ['rejected', 'withdrawn', 'not_applied']).lte('date_added', cutoff)
   } else {
     return 0
   }
@@ -38,16 +40,18 @@ export async function GET(req: Request) {
   const disqualified = Number(url.searchParams.get('disqualified') ?? 14)
   const skipped      = Number(url.searchParams.get('skipped')      ?? 7)
   const error        = Number(url.searchParams.get('error')        ?? 3)
+  const terminal     = Number(url.searchParams.get('terminal')     ?? 30)
 
   try {
     const sb = getSupabaseClient()
-    const [pendingCount, disqualifiedCount, skippedCount, errorCount] = await Promise.all([
+    const [pendingCount, disqualifiedCount, skippedCount, errorCount, terminalCount] = await Promise.all([
       countRule(sb, 'pending',      pending),
       countRule(sb, 'disqualified', disqualified),
       countRule(sb, 'skipped',      skipped),
       countRule(sb, 'error',        error),
+      countRule(sb, 'terminal',     terminal),
     ])
-    return NextResponse.json({ pending: pendingCount, disqualified: disqualifiedCount, skipped: skippedCount, error: errorCount })
+    return NextResponse.json({ pending: pendingCount, disqualified: disqualifiedCount, skipped: skippedCount, error: errorCount, terminal: terminalCount })
   } catch (e) {
     return NextResponse.json({ error: String(e) }, { status: 500 })
   }

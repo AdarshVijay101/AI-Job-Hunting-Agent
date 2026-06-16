@@ -141,7 +141,11 @@ job-hunt-agent/
 │   ├── add_relocation_notes.sql          # relocation_preference + relocation_notes on resume_versions
 │   ├── update_pending_jobs_view_priority.sql # adds priority column (pass=0, ambiguous=1) to v_pending_jobs
 │   ├── add_resume_structured_fields.sql     # adds structured fields (name, email, linkedin, etc.) to resume_versions
-│   └── add_all_evaluated_jobs_view.sql      # v_all_evaluated_jobs — full eval history (no is_latest filter)
+│   ├── add_all_evaluated_jobs_view.sql      # v_all_evaluated_jobs — full eval history (no is_latest filter)
+│   ├── rename_views.sql                     # rename openclaw_* views/tables to pipeline_runs, v_pending_jobs, v_ranked_jobs, v_all_evaluated_jobs
+│   ├── add_application_stage.sql            # application_stage column on jobs (7 values: saved/applied/interviewing/offered/rejected/withdrawn/not_applied)
+│   ├── update_ranked_jobs_view.sql          # add application_stage to v_ranked_jobs
+│   └── update_ats_summary_view.sql          # add application_stage + notes to v_ats_evaluation_summary
 ├── docs/
 │   └── bhargav_handoff/                 # 12 Team 2 handoff docs (architecture, schema, runbook, etc.)
 ├── dashboard/                           # Next.js dashboard (see dashboard/README.md)
@@ -150,7 +154,7 @@ job-hunt-agent/
 └── CLAUDE.md
 ```
 
-**Migration order:** `schema_preprocessing.sql` → `schema_dedup_helpers.sql` → `schema_openclaw_processing.sql` → `add_ats_requirement_matches.sql` → `add_ats_match_proof_view.sql` → `add_ats_dashboard_summary_view.sql` → `add_work_authorization.sql` → `add_relocation_notes.sql` → `update_pending_jobs_view_priority.sql` → `add_resume_structured_fields.sql` → `add_all_evaluated_jobs_view.sql`
+**Migration order:** `schema_preprocessing.sql` → `schema_dedup_helpers.sql` → `schema_openclaw_processing.sql` → `add_ats_requirement_matches.sql` → `add_ats_match_proof_view.sql` → `add_ats_dashboard_summary_view.sql` → `add_work_authorization.sql` → `add_relocation_notes.sql` → `update_pending_jobs_view_priority.sql` → `add_resume_structured_fields.sql` → `add_all_evaluated_jobs_view.sql` → `rename_views.sql` → `add_application_stage.sql` → `update_ranked_jobs_view.sql` → `update_ats_summary_view.sql`
 
 ## Database Schema
 
@@ -163,7 +167,8 @@ job-hunt-agent/
 - `final_bucket` — `QUALIFIED | AMBIGUOUS | DISQUALIFIED`
 - `latest_ats_score`, `latest_evaluated_at` — denormalized from `job_evaluations.is_latest = true`
 - `prefilter_reasons` / `disqualifier_flags` — JSONB arrays of `{reason_code, reason_text}`
-- `is_bookmarked` (bool), `notes` (text) — only columns the dashboard may write
+- `application_stage` — `saved` (default) → `applied | interviewing | offered | rejected | withdrawn | not_applied`; editable from dashboard via `PATCH /api/jobs/[id]`
+- `is_bookmarked` (bool), `notes` (text) — also editable from dashboard
 
 ### `job_evaluations` table
 

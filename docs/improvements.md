@@ -295,35 +295,27 @@ This is acceptable for a single-user personal deployment on a private network, b
 
 ---
 
-### 14. Application Tracker
+### 14. Application Tracker ✅ Done
 
-**What:** Add an `application_stage` column to the `jobs` table that lets the user tag each QUALIFIED or AMBIGUOUS job with where it is in their job search process. Displayed as a dropdown in the Approved Jobs table and slide panel.
-
-**Why it's needed:** QUALIFIED and AMBIGUOUS jobs currently have no cleanup path — the cleanup page explicitly excludes them. At 847 approved jobs in one week (~120/day), the Approved Jobs table grows indefinitely with no way to prune acted-on jobs. The Application Tracker unlocks a new cleanup rule: delete QUALIFIED/AMBIGUOUS jobs where the stage is terminal (rejected, withdrawn) and older than N days.
+**What:** `application_stage` column on `jobs` with 7 values: `saved` (default), `applied`, `interviewing`, `offered`, `rejected`, `withdrawn`, `not_applied`. Editable from the dashboard; surfaced across all three table pages and the ProofDrawer.
 
 **Stages:**
 ```
-saved → applied → phone_screen → interviewing → offer_received
-                                              → rejected
-                                              → withdrawn
+saved → applied → interviewing → offered
+                              → rejected
+     → not_applied (decided not to pursue after review)
+     → withdrawn
 ```
-`saved` is the default for any newly approved job (replaces the current implicit "do nothing" state). Terminal stages (`rejected`, `withdrawn`) are safe to archive via the cleanup page.
 
-**What it unlocks:**
-- Cleanup page gets a new rule: *QUALIFIED/AMBIGUOUS jobs where `application_stage IN ('rejected', 'withdrawn')` older than N days* — first time the Approved Jobs table has a pruning mechanism
-- Visibility into your actual funnel: how many saved → applied → interviews → offers
-- Natural home for the existing `is_bookmarked` flag (bookmarked = saved, effectively)
+**What was built:**
+- **Schema:** `add_application_stage.sql` adds the column with a `CHECK` constraint. `update_ranked_jobs_view.sql` and `update_ats_summary_view.sql` add `application_stage` (and `notes`) to the two dashboard views.
+- **API:** `PATCH /api/jobs/[id]` — accepts `{ application_stage?, notes? }`, validates stage against the allowlist, masks DB error strings.
+- **Approved Jobs:** Inline editable stage `<select>` in each table row (optimistic update, reverts on error). Stage filter in toolbar (server-side). Editable notes `<textarea>` in slide panel (300 ms debounce, "Saved" flash).
+- **All Jobs / ATS Summary:** Read-only stage badge using colour-coded styles (`saved`→indigo, `applied`→blue, `interviewing`→amber, `offered`→green, `rejected`→red, `withdrawn`/`not_applied`→gray).
+- **ProofDrawer:** Displays notes read-only in the header when non-empty.
+- **Cleanup page:** New "Terminal Applications" rule — prunes `rejected | withdrawn | not_applied` jobs older than N days (default 30). Own counter and Delete button, same UX as existing rules.
 
-**Schema change:** One new `application_stage` column on `jobs` with a `CHECK` constraint on the allowed values. Default: `'saved'`. The `is_bookmarked` column stays — it means something slightly different (pinned/starred, not stage).
-
-**Dashboard changes:**
-- Approved Jobs table: inline stage dropdown on each row (or in the slide panel)
-- Cleanup page: new rule card for terminal-stage approved jobs
-- Analytics page: funnel chart of stage distribution
-
-**Impact:** High — permanently solves approved job accumulation; also gives real visibility into the job search funnel.
-
-**Effort:** Medium — migration + API route to update stage + dropdown in ApprovedTable + new cleanup rule.
+**Impact:** High — permanently solves approved job accumulation; also gives the user a lightweight CRM layer on top of the pipeline.
 
 ---
 
@@ -365,7 +357,7 @@ Optionally: add a CSV export retention policy that auto-deletes `outputs/opencla
 | 11 | Switch to full light mode | Low | Low–Medium | Dashboard | ✅ Superseded by #10 |
 | 12 | Dashboard cleanup page | Medium | Medium | Dashboard | ✅ Done |
 | 13 | Server-side pagination (fix 1000-row cap) | High | Medium | Dashboard | ✅ Done |
-| 14 | Application Tracker (stage tagging for approved jobs) | High | Medium | Dashboard | Pending |
+| 14 | Application Tracker (stage tagging for approved jobs) | High | Medium | Dashboard | ✅ Done |
 | 15 | Authentication & Access Control | Critical | Medium | Product | Pending |
 | 16 | API error response sanitization | Medium | Low | Product / Security | Pending |
 | 17 | HTTPS / TLS enforcement | Critical | Low (infra) | Product / Security | Pending |

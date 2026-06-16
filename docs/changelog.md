@@ -131,6 +131,26 @@ A second issue: the LLM occasionally sets `matched = "PARTIAL"` (a match_strengt
 
 ---
 
+---
+
+## 17. Application Tracker & Retention Pruning
+
+**The Feature:** Added a lightweight CRM layer on top of the evaluation pipeline via a new `application_stage` column on the `jobs` table.
+
+**Stage values:** `saved` (default) → `applied` → `interviewing` → `offered` → `rejected` / `withdrawn` / `not_applied`. The `not_applied` value covers jobs the LLM qualified but the candidate decided to skip.
+
+**Dashboard changes:**
+- **Approved Jobs** — Inline editable stage `<select>` in each table row with optimistic update and revert-on-error. Stage filter in the toolbar (server-side, triggers re-render). Editable notes `<textarea>` in the slide panel (300 ms debounce, "Saved" flash confirmation).
+- **All Jobs / ATS Summary** — Read-only stage badge column (colour-coded: `saved`→indigo, `applied`→blue, `interviewing`→amber, `offered`→green, `rejected`→red, `withdrawn`/`not_applied`→gray).
+- **ProofDrawer** — Displays candidate notes read-only in the header section when present.
+- **Cleanup page** — New "Terminal Applications" rule prunes jobs in `rejected | withdrawn | not_applied` stage older than N days (default 30). Follows the same counter + two-step confirm/delete UX as the existing four rules.
+
+**API:** `PATCH /api/jobs/[id]` — thin write route accepting `{ application_stage?, notes? }` with allowlist validation and masked DB errors.
+
+**Migrations:** `add_application_stage.sql` → `update_ranked_jobs_view.sql` → `update_ats_summary_view.sql` (both view updates require `DROP … CASCADE` due to column reordering).
+
+---
+
 ## Final Test Status
 * **Python Unit Tests**: 75 passing (`pytest tests/unit/ -v`).
 * **Dashboard Tests**: 212 passing (`cd dashboard && npx vitest run`).

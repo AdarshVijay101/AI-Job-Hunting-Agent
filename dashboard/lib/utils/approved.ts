@@ -11,6 +11,7 @@ export interface ApprovedJob {
   latest_evaluated_at: string | null
   is_bookmarked: boolean
   notes: string | null
+  application_stage: string
   evaluation_id: string
   ats_score: number
   decision: string
@@ -36,6 +37,7 @@ export interface ApprovedFilters {
   search?: string
   source?: string
   decision?: string
+  stage?: string
   evaluatedFrom?: string
   evaluatedTo?: string
   postedFrom?: string
@@ -85,6 +87,7 @@ export function parseApprovedParams(params: RawParams): ParsedApprovedParams {
   const search       = sp(params, 'search');    if (search)      filters.search        = search
   const source       = sp(params, 'source');    if (source)      filters.source        = source
   const decision     = sp(params, 'decision');  if (decision)    filters.decision      = decision
+  const stage        = sp(params, 'stage');     if (stage)       filters.stage         = stage
   const evalFrom     = sp(params, 'eval_from'); if (evalFrom)    filters.evaluatedFrom = evalFrom
   const evalTo       = sp(params, 'eval_to');   if (evalTo)      filters.evaluatedTo   = evalTo
   const postedFrom   = sp(params, 'posted_from');if(postedFrom)  filters.postedFrom    = postedFrom

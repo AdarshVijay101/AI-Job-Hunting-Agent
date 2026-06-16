@@ -3,7 +3,7 @@ Primary Task before we start Phase 2: Disable any mention of Openclaw Agent/ Mes
 Phase 2:
 **Phase 2.1: Single-User Foundation & Hardening**
 1. **Server-Side Pagination & Streaming Export (Improvement #13):** ✅ Done — Supabase `.range()` + `count: exact` on all three table pages (`/jobs`, `/approved`, `/ats-summary`). All state (filters + sort + page + page_size) in URL params. Streaming export API routes at `/api/jobs/export`, `/api/approved/export`, `/api/ats-summary/export`. Page size options 25/50/100.
-2. **Application Tracker & Retention Pruning (Improvement #14):** Add the `application_stage` column and update the Cleanup page to prune terminal jobs.
+2. **Application Tracker & Retention Pruning (Improvement #14):** ✅ Done — `application_stage` column (7 values: saved/applied/interviewing/offered/rejected/withdrawn/not_applied, default `saved`) on `jobs`. Inline editable stage dropdown in Approved Jobs table rows + stage filter in toolbar. Editable notes textarea in JobDetail slide panel (300 ms debounced PATCH). Read-only stage badge in All Jobs and ATS Summary tables. Notes displayed read-only in ProofDrawer. Single `PATCH /api/jobs/[id]` route. Terminal cleanup rule on Cleanup page prunes rejected/withdrawn/not_applied jobs older than N days (default 30).
 3. **API Error Sanitization (Improvement #16):** Mask raw PostgreSQL errors in Next.js API routes to prevent schema information leakage.
 4. **Prompt Caching (Improvement #1):** Add `cache_control` headers to the LLM client to reduce token costs per run.
 5. **Configuration UI (Improvement #19):** Build a Settings page in the dashboard to decouple job search configurations from the OpenClaw agent.

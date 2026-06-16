@@ -20,10 +20,11 @@ async function fetchApprovedPage(searchParams: SearchParams): Promise<{ jobs: Ap
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   function applyFilters(q: any): any {
-    const { search, source, decision, evaluatedFrom, evaluatedTo, postedFrom, postedTo } = filters
+    const { search, source, decision, stage, evaluatedFrom, evaluatedTo, postedFrom, postedTo } = filters
     if (search)        q = q.or(`company_name.ilike.%${search}%,job_title.ilike.%${search}%`)
     if (source)        q = q.eq('source', source)
     if (decision)      q = q.eq('decision', decision)
+    if (stage)         q = q.eq('application_stage', stage)
     if (evaluatedFrom) q = q.gte('evaluated_at', evaluatedFrom)
     if (evaluatedTo)   q = q.lte('evaluated_at', evaluatedTo + 'T23:59:59')
     if (postedFrom)    q = q.gte('posted_at', postedFrom)

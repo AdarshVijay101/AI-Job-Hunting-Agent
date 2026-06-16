@@ -9,7 +9,8 @@ import { EmptyState } from '@/components/ui/EmptyState'
 import { Pagination } from '@/components/ui/Pagination'
 import { DateRangePicker } from '@/components/ui/DateRangePicker'
 import { ProofDrawer } from '@/components/proof/ProofDrawer'
-import { formatScore, formatDate, formatDateIso } from '@/lib/utils/transforms'
+import { getStageStyle, STAGE_OPTIONS } from '@/lib/ui/status-styles'
+import { formatScore, formatDate } from '@/lib/utils/transforms'
 import type { ApprovedJob, ApprovedFilters, SortColumn, SortDir } from '@/lib/utils/approved'
 
 interface Props {
@@ -49,7 +50,17 @@ function StringList({ items, emptyText }: { items: string[] | null; emptyText: s
   )
 }
 
-function JobDetail({ job }: { job: ApprovedJob }) {
+function JobDetail({
+  job,
+  notesValue,
+  notesSaved,
+  onNotesChange,
+}: {
+  job: ApprovedJob
+  notesValue: string
+  notesSaved: boolean
+  onNotesChange: (v: string) => void
+}) {
   return (
     <div className="space-y-5">
       <div className="flex items-start justify-between gap-3">
@@ -141,6 +152,21 @@ function JobDetail({ job }: { job: ApprovedJob }) {
         </div>
       )}
 
+      {/* Notes — editable */}
+      <div>
+        <div className="mb-1 flex items-center justify-between">
+          <p className="text-xs font-medium uppercase tracking-wider text-zinc-500">Notes</p>
+          {notesSaved && <span className="text-xs text-green-500 dark:text-green-400">Saved</span>}
+        </div>
+        <textarea
+          value={notesValue}
+          onChange={e => onNotesChange(e.target.value)}
+          rows={3}
+          placeholder="Add your notes…"
+          className="w-full rounded border border-gray-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 px-2 py-1.5 text-xs text-zinc-700 dark:text-zinc-200 placeholder-zinc-400 dark:placeholder-zinc-600 resize-y focus:outline-none focus:ring-1 focus:ring-indigo-500"
+        />
+      </div>
+
       {job.jd && (
         <div>
           <p className="mb-2 text-xs font-medium uppercase tracking-wider text-zinc-500">Job Description</p>
@@ -158,6 +184,7 @@ const COLUMNS: { key: SortColumn | null; label: string }[] = [
   { key: null,           label: 'Source' },
   { key: 'ats_score',    label: 'Score' },
   { key: 'decision',     label: 'Decision' },
+  { key: null,           label: 'Stage' },
   { key: 'posted_at',    label: 'Posted' },
   { key: 'evaluated_at', label: 'Evaluated' },
 ]
@@ -191,13 +218,24 @@ export function ApprovedTable({
   const [sortDir, setSortDir]         = useState<SortDir>(initialDir)
   const [selected, setSelected]       = useState<ApprovedJob | null>(null)
   const [proofEvalId, setProofEvalId] = useState<string | null>(null)
-  const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const [stageMap, setStageMap]       = useState<Record<string, string>>({})
+  const [notesValue, setNotesValue]   = useState<string>('')
+  const [notesSaved, setNotesSaved]   = useState(false)
+  const debounceRef     = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const notesDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const savedTimerRef   = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  useEffect(() => {
+    if (selected) setNotesValue(selected.notes ?? '')
+    setNotesSaved(false)
+  }, [selected?.job_id])
 
   function pushUrl(f: ApprovedFilters, p: number, ps: number, sc: SortColumn, sd: SortDir) {
     const params = new URLSearchParams()
     if (f.search)         params.set('search',       f.search)
     if (f.source)         params.set('source',       f.source)
     if (f.decision)       params.set('decision',     f.decision)
+    if (f.stage)          params.set('stage',        f.stage)
     if (f.evaluatedFrom)  params.set('eval_from',    f.evaluatedFrom)
     if (f.evaluatedTo)    params.set('eval_to',      f.evaluatedTo)
     if (f.postedFrom)     params.set('posted_from',  f.postedFrom)
@@ -253,6 +291,7 @@ export function ApprovedTable({
     if (filters.search)        params.set('search',      filters.search)
     if (filters.source)        params.set('source',      filters.source)
     if (filters.decision)      params.set('decision',    filters.decision)
+    if (filters.stage)         params.set('stage',       filters.stage)
     if (filters.evaluatedFrom) params.set('eval_from',   filters.evaluatedFrom)
     if (filters.evaluatedTo)   params.set('eval_to',     filters.evaluatedTo)
     if (filters.postedFrom)    params.set('posted_from', filters.postedFrom)
@@ -262,9 +301,39 @@ export function ApprovedTable({
     window.location.href = `/api/approved/export?${params.toString()}`
   }
 
+  async function handleStageChange(jobId: string, newStage: string) {
+    const prev = stageMap[jobId] ?? jobs.find(j => j.job_id === jobId)?.application_stage ?? 'saved'
+    setStageMap(m => ({ ...m, [jobId]: newStage }))
+    const res = await fetch(`/api/jobs/${jobId}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ application_stage: newStage }),
+    })
+    if (!res.ok) setStageMap(m => ({ ...m, [jobId]: prev }))
+  }
+
+  function handleNotesChange(value: string) {
+    setNotesValue(value)
+    setNotesSaved(false)
+    if (notesDebounceRef.current) clearTimeout(notesDebounceRef.current)
+    notesDebounceRef.current = setTimeout(async () => {
+      if (!selected) return
+      const res = await fetch(`/api/jobs/${selected.job_id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ notes: value }),
+      })
+      if (res.ok) {
+        setNotesSaved(true)
+        if (savedTimerRef.current) clearTimeout(savedTimerRef.current)
+        savedTimerRef.current = setTimeout(() => setNotesSaved(false), 2000)
+      }
+    }, 300)
+  }
+
   useEffect(() => { setSearchText(filters.search ?? '') }, [filters.search])
 
-  const hasFilters = !!(filters.search || filters.source || filters.decision || filters.evaluatedFrom || filters.evaluatedTo || filters.postedFrom || filters.postedTo)
+  const hasFilters = !!(filters.search || filters.source || filters.decision || filters.stage || filters.evaluatedFrom || filters.evaluatedTo || filters.postedFrom || filters.postedTo)
 
   const inputCls = 'h-7 rounded border border-gray-300 bg-white px-2 text-xs text-zinc-700 placeholder-zinc-400 focus:outline-none focus:ring-1 focus:ring-indigo-500 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200 dark:placeholder-zinc-600'
 
@@ -289,6 +358,13 @@ export function ApprovedTable({
           <option value="">All decisions</option>
           <option value="QUALIFIED">Qualified</option>
           <option value="AMBIGUOUS">Ambiguous</option>
+        </select>
+
+        <select value={filters.stage ?? ''} onChange={e => updateFilters(f => ({ ...f, stage: e.target.value || undefined }))} className={inputCls}>
+          <option value="">All stages</option>
+          {STAGE_OPTIONS.map(s => (
+            <option key={s} value={s}>{s.replace('_', ' ')}</option>
+          ))}
         </select>
 
         <DateRangePicker
@@ -380,6 +456,17 @@ export function ApprovedTable({
                     <td className="px-4 py-3 text-xs text-zinc-500 dark:text-zinc-400">{job.source}</td>
                     <td className="px-4 py-3 text-xs tabular-nums text-zinc-700 dark:text-zinc-200">{formatScore(job.ats_score)}</td>
                     <td className="px-4 py-3"><Badge value={job.decision} /></td>
+                    <td className="px-4 py-3" onClick={e => e.stopPropagation()}>
+                      <select
+                        value={stageMap[job.job_id] ?? job.application_stage}
+                        onChange={e => handleStageChange(job.job_id, e.target.value)}
+                        className={`h-6 rounded border px-1.5 text-xs focus:outline-none focus:ring-1 focus:ring-indigo-500 ${getStageStyle(stageMap[job.job_id] ?? job.application_stage)}`}
+                      >
+                        {STAGE_OPTIONS.map(s => (
+                          <option key={s} value={s}>{s.replace('_', ' ')}</option>
+                        ))}
+                      </select>
+                    </td>
                     <td className="px-4 py-3 text-xs text-zinc-500 dark:text-zinc-400">{formatDate(job.posted_at)}</td>
                     <td className="px-4 py-3 text-xs text-zinc-500 dark:text-zinc-400">{formatDate(job.evaluated_at)}</td>
                   </tr>
@@ -398,7 +485,12 @@ export function ApprovedTable({
       >
         {selected && (
           <>
-            <JobDetail job={selected} />
+            <JobDetail
+              job={selected}
+              notesValue={notesValue}
+              notesSaved={notesSaved}
+              onNotesChange={handleNotesChange}
+            />
             {selected.evaluation_id && (
               <div className="mt-4 border-t border-gray-200 dark:border-zinc-800 pt-4">
                 <button
