@@ -140,7 +140,9 @@ job-hunt-agent/
 │   ├── add_ats_dashboard_summary_view.sql # v_ats_evaluation_summary view
 │   ├── add_work_authorization.sql        # work_authorization JSONB column on resume_versions
 │   ├── add_relocation_notes.sql          # relocation_preference + relocation_notes on resume_versions
-│   └── update_pending_jobs_view_priority.sql # adds priority column (pass=0, ambiguous=1) to v_openclaw_pending_jobs
+│   ├── update_pending_jobs_view_priority.sql # adds priority column (pass=0, ambiguous=1) to v_openclaw_pending_jobs
+│   ├── add_resume_structured_fields.sql     # adds structured fields (name, email, linkedin, etc.) to resume_versions
+│   └── add_all_evaluated_jobs_view.sql      # v_openclaw_all_evaluated_jobs — full eval history (no is_latest filter)
 ├── docs/
 │   └── bhargav_handoff/                 # 12 Team 2 handoff docs (architecture, schema, runbook, etc.)
 ├── dashboard/                           # Next.js dashboard (see dashboard/README.md)
@@ -149,7 +151,7 @@ job-hunt-agent/
 └── CLAUDE.md
 ```
 
-**Migration order:** `schema_preprocessing.sql` → `schema_dedup_helpers.sql` → `schema_openclaw_processing.sql` → `add_ats_requirement_matches.sql` → `add_ats_match_proof_view.sql` → `add_ats_dashboard_summary_view.sql` → `add_work_authorization.sql` → `add_relocation_notes.sql` → `update_pending_jobs_view_priority.sql`
+**Migration order:** `schema_preprocessing.sql` → `schema_dedup_helpers.sql` → `schema_openclaw_processing.sql` → `add_ats_requirement_matches.sql` → `add_ats_match_proof_view.sql` → `add_ats_dashboard_summary_view.sql` → `add_work_authorization.sql` → `add_relocation_notes.sql` → `update_pending_jobs_view_priority.sql` → `add_resume_structured_fields.sql` → `add_all_evaluated_jobs_view.sql`
 
 ## Database Schema
 
