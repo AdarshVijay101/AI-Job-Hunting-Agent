@@ -86,6 +86,31 @@ class LLMRequirementMatch(BaseModel):
 
     @model_validator(mode="before")
     @classmethod
+    def coerce_matched_boolean(cls, values):
+        """Fix LLM confusion where a match_strength string lands in matched.
+
+        e.g. matched="PARTIAL" → matched=True, and backfill match_strength if missing.
+        NONE → False; any other strength value → True.
+        """
+        if not isinstance(values, dict):
+            return values
+
+        matched = values.get("matched")
+        if isinstance(matched, str):
+            upper = matched.upper()
+            if upper in MATCH_STRENGTHS:
+                values["matched"] = upper != "NONE"
+                if not values.get("match_strength"):
+                    values["match_strength"] = upper
+            elif upper in ("TRUE", "YES"):
+                values["matched"] = True
+            elif upper in ("FALSE", "NO"):
+                values["matched"] = False
+
+        return values
+
+    @model_validator(mode="before")
+    @classmethod
     def sanitize_swapped_type_importance(cls, values):
         """Fix LLM confusion where importance values land in requirement_type.
 
@@ -204,8 +229,8 @@ class LLMEvaluationResponse(BaseModel):
     recommended_next_action: str
 
     # ── LLM self-reported (debug only — never used for dashboard) ──
-    llm_claimed_ats_score: float = Field(..., ge=0, le=100)
-    llm_claimed_bucket: str
+    llm_claimed_ats_score: Optional[float] = Field(None, ge=0, le=100)
+    llm_claimed_bucket: Optional[str] = None
 
     # ── requirement-by-requirement proof (ATS Verification Layer v1) ──
     requirement_matches: List[LLMRequirementMatch] = Field(default_factory=list)
@@ -248,8 +273,8 @@ class ComputedEvaluation(BaseModel):
     reasoning: str
     risk_notes: List[str]
     recommended_next_action: str
-    llm_claimed_ats_score: float
-    llm_claimed_bucket: str
+    llm_claimed_ats_score: Optional[float]
+    llm_claimed_bucket: Optional[str]
 
     # ── requirement-by-requirement proof (ATS Verification Layer v1) ──
     requirement_matches: List[RequirementMatch] = Field(default_factory=list)

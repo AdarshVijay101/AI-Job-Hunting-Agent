@@ -8,6 +8,7 @@ import sys
 import json
 import csv
 import re
+import subprocess
 from datetime import datetime, timezone
 from pydantic import ValidationError
 
@@ -16,7 +17,8 @@ from src.contracts.job_evaluation_contract import (
     LLMEvaluationResponse,
     build_computed_evaluation,
 )
-from src.llm.llm_client import call_llm_raw
+import asyncio
+from src.llm.llm_client import call_llm_raw_async
 from src.fetch.apify_client import fetch_jobs
 from src.pipeline.deduplicator import deduplicate
 from src.pipeline.inserter import insert_jobs
@@ -61,6 +63,49 @@ def extract_json_object(raw_text: str) -> dict:
     raise json.JSONDecodeError("No JSON object found in LLM output", text, 0)
 
 
+def flatten_llm_json(d: dict) -> dict:
+    """Lift nested sections the LLM groups by prompt section headers to top level.
+
+    Some models wrap fields in objects keyed by the section name from the prompt
+    (e.g. "requirement_flags", "skill_analysis"). This normalises them back to
+    the flat structure Pydantic expects.
+    """
+    result = dict(d)
+
+    # Lift boolean gate flags
+    if "requirement_flags" in result and isinstance(result["requirement_flags"], dict):
+        for k, v in result.pop("requirement_flags").items():
+            if k not in result:
+                result[k] = v
+
+    # Lift skill arrays
+    if "skill_analysis" in result and isinstance(result["skill_analysis"], dict):
+        for k, v in result.pop("skill_analysis").items():
+            if k not in result:
+                result[k] = v
+
+    # Lift self-assessment; also remap "bucket" → "llm_claimed_bucket"
+    if "self_assessment" in result and isinstance(result["self_assessment"], dict):
+        sa = result.pop("self_assessment")
+        for k, v in sa.items():
+            canonical = "llm_claimed_bucket" if k == "bucket" else k
+            if canonical not in result:
+                result[canonical] = v
+
+    # Lift reasoning object (model wraps reasoning string + risk_notes + recommended_next_action)
+    if "reasoning" in result and isinstance(result["reasoning"], dict):
+        rd = result.pop("reasoning")
+        for k, v in rd.items():
+            if k not in result:
+                result[k] = v
+
+    # Drop keys that are not part of the output schema
+    for drop_key in ("profile_metadata", "work_authorization"):
+        result.pop(drop_key, None)
+
+    return result
+
+
 def build_system_prompt(resume_text: str) -> str:
     return f"""You are an expert technical recruiter and hiring manager conducting a detailed JD-to-resume match evaluation.
 
@@ -75,9 +120,28 @@ REQUIREMENT FLAGS (boolean true/false):
 - domain_required: Does the JD explicitly require specific domain/industry experience?
 - clearance_required: Does the JD mention any security clearance?
 - explicit_clearance_required: Does the JD require active clearance as a hard requirement?
-- hard_disqualifier: Reserved ONLY for true hard gates: missing active security clearance, US citizenship/ITAR conflicts, work authorization conflicts, mandatory onsite with no remote/relocation, or missing mandatory license/certification/degree. DO NOT set true for years-of-experience gaps, missing preferred skills, or missing a single framework/tool if transferable skills exist.
+- hard_disqualifier: Set true ONLY for: missing active security clearance, US citizenship/ITAR conflicts, work authorization conflicts, missing mandatory license/certification/degree, OR a years-of-experience gap greater than 2 years (e.g. candidate has 3.5 years, JD requires 6+ years → hard gate; candidate has 3.5 years, JD requires 5 years → NOT a hard gate, score penalty only). Location and onsite requirements are NEVER a hard gate — governed entirely by the RELOCATION RULES below, score penalty only. DO NOT set true for missing preferred skills or missing a single framework/tool if transferable skills exist.
 - sponsorship_conflict: Does the JD require US citizenship, work authorization, or state "no sponsorship" and the resume indicates potential sponsorship need?
 - itar_conflict: Does the JD involve ITAR/export-controlled work requiring US person status?
+
+PROFILE METADATA & RELOCATION RULES:
+The candidate's resume may contain a "Relocation Preference" field in the PROFILE METADATA section. Use it as ground truth. The value will be one of: ANYWHERE_US, LIMITED, REMOTE_ONLY, NO.
+- CRITICAL: Location is NEVER a hard_disqualifier unless the JD explicitly states "local candidates only", "must currently reside in [city/state]", or "no relocation assistance and candidate must be local". An onsite-only requirement by itself is NOT a hard gate.
+- Relocation Preference = ANYWHERE_US: Candidate is open to relocate anywhere in the US. Never flag onsite roles in other states as a conflict or hard gate.
+- Relocation Preference = LIMITED: Candidate can relocate only to locations listed in "Relocation Locations". Flag a location conflict only if the job location is not in that list. Not a hard gate — reduce score instead.
+- Relocation Preference = REMOTE_ONLY: Candidate will not relocate. Onsite roles in other cities are a conflict — reduce score, but do NOT set hard_disqualifier unless the JD explicitly excludes remote.
+- Relocation Preference = NO: Candidate will not relocate. Onsite roles outside their current city reduce score but are NOT a hard gate.
+- If no Relocation Preference field is present: mark location as uncertain with match_strength WEAK or PARTIAL — never NONE, never hard_disqualifier.
+
+WORK AUTHORIZATION RULES:
+The candidate's resume may contain a "Work Authorization" field in the PROFILE METADATA section. Use it as ground truth — do NOT infer visa status from university name, graduation year, or any other resume context.
+- OPT EAD / STEM OPT with Needs H-1B Sponsorship = No: Candidate is already authorized without H-1B. "No H-1B sponsorship" is NOT a conflict. "No OPT", "no STEM OPT", or "US citizen/permanent resident only" ARE hard gates.
+- OPT EAD / STEM OPT with Needs H-1B Sponsorship = Yes: Candidate requires H-1B sponsorship. "No H-1B sponsorship", "no sponsorship", "no OPT", "no STEM OPT", or "US citizen/permanent resident only" are ALL hard gates.
+- H-1B: Candidate requires employer H-1B sponsorship. "No sponsorship" or "no H-1B" phrases are hard gates.
+- Green Card / Permanent Resident: No sponsorship needed. "US citizen only" is a hard gate; "no sponsorship" is NOT.
+- US Citizen: No restrictions. No work authorization hard gates apply.
+- TN Visa: Authorized to work without H-1B. Similar rules to OPT — "no TN" or "US citizen/PR only" are hard gates.
+- If no Work Authorization field is present: set sponsorship_conflict based on evidence only; do NOT assume a conflict from university or student status alone.
 
 SKILL ANALYSIS (arrays of strings):
 - matched_required_skills: Skills from the JD "required" section that the candidate demonstrably has.
@@ -87,7 +151,7 @@ SKILL ANALYSIS (arrays of strings):
 - evidence_quotes: Direct quotes from the resume supporting key skill matches (max 5).
 
 REASONING:
-- reasoning: 2-4 sentence analysis of the candidate's fit, strengths, and gaps. Years-of-experience gaps should affect seniority_score, not automatically hard_disqualifier. Missing preferred skills should never set hard_disqualifier. Missing one tool/framework should not set hard_disqualifier when transferable skills exist.
+- reasoning: 2-4 sentence analysis of the candidate's fit, strengths, and gaps. For years-of-experience gaps: if the gap is ≤ 2 years, reduce seniority_score and use REQUIRED importance in proof rows — do NOT set hard_disqualifier. If the gap is > 2 years, set hard_disqualifier: true and classify the YoE requirement as HARD_GATE in proof rows. Missing preferred skills should never set hard_disqualifier. Missing one tool/framework should not set hard_disqualifier when transferable skills exist.
 - risk_notes: Array of risk factors or concerns (empty array if none).
 - recommended_next_action: One of "Strong Apply", "Apply", "Apply with Caution", "Skip", "Hard Skip".
 - hard_disqualifier_reason: If hard_disqualifier is true, explain why. null if false.
@@ -101,9 +165,12 @@ For every important requirement in the JD, include one object in the requirement
 
 - requirement_type: The CATEGORY of this requirement. Must be one of: "SKILL", "TOOL", "EXPERIENCE", "RESPONSIBILITY", "DOMAIN", "CLEARANCE", "LOCATION", "AUTHORIZATION", "EDUCATION", "CERTIFICATION", "OTHER". Do NOT use importance values (like PREFERRED, REQUIRED) here.
 - requirement_importance: The PRIORITY/IMPORTANCE level. Must be one of: "HARD_GATE", "REQUIRED", "RESPONSIBILITY", "PREFERRED". Do NOT use type values (like SKILL, TOOL) here.
+  **CRITICAL:** If the JD says "plus," "nice to have," "preferred," "bonus," or "desired," it MUST be classified as "PREFERRED". Missing PREFERRED requirements must NEVER trigger a hard_disqualifier.
+  **YoE RULE:** Years-of-experience requirements are "REQUIRED" if the candidate's gap is ≤ 2 years. They are "HARD_GATE" only if the candidate's gap is > 2 years. Never classify YoE as HARD_GATE just because the JD words it strongly — calculate the actual gap first.
 - requirement_text: The exact or closely paraphrased requirement from the JD.
 - matched: true if the candidate meets this requirement, false otherwise.
 - match_strength: One of "EXACT", "STRONG", "PARTIAL", "WEAK", "NONE".
+  **CRITICAL:** If a candidate lacks the exact PREFERRED requirement but has adjacent/related evidence (e.g. healthcare analytics instead of medical device software), give WEAK or PARTIAL credit, not NONE.
 - jd_evidence_quote: Direct quote from the JD stating this requirement (keep it short — ideally one sentence).
 - resume_evidence_quote: Direct quote from the resume proving the match (null if no evidence; keep it short — ideally one sentence).
 - explanation: Why this match strength was chosen.
@@ -126,14 +193,42 @@ PROOF RULES:
 - You provide structured evidence only. Python computes the final ATS score, decision, and per-requirement points.
 - Do NOT include score_awarded or max_score in your output. Python computes these fields.
 
+OUTPUT JSON SCHEMA — copy this exact flat structure. Do NOT nest fields under section headings:
+{{
+  "tech_stack_score": 0,
+  "seniority_score": 0,
+  "domain_score": 0,
+  "clearance_score": 0,
+  "overall_fit_score": 0,
+  "domain_required": false,
+  "clearance_required": false,
+  "explicit_clearance_required": false,
+  "hard_disqualifier": false,
+  "hard_disqualifier_reason": null,
+  "sponsorship_conflict": false,
+  "itar_conflict": false,
+  "matched_required_skills": [],
+  "missing_required_skills": [],
+  "matched_preferred_skills": [],
+  "missing_preferred_skills": [],
+  "evidence_quotes": [],
+  "reasoning": "",
+  "risk_notes": [],
+  "recommended_next_action": "",
+  "llm_claimed_ats_score": 0,
+  "llm_claimed_bucket": "",
+  "requirement_matches": []
+}}
+
 CRITICAL OUTPUT RULES:
 1. Output ONLY a single valid raw JSON object.
 2. Do NOT wrap in markdown code fences (no ```json).
 3. Do NOT include any text before or after the JSON.
 4. All scores must be integers 0-100.
 5. All boolean fields must be true or false (not strings).
-6. Do NOT add any fields not listed above. Extra fields will cause a validation error.
-7. The requirement_matches array must be included (can be empty if no requirements found).
+6. Do NOT nest fields — every key above must appear at the top level of the JSON object. Do NOT create wrapper objects like "requirement_flags", "skill_analysis", "self_assessment", or "reasoning" as object keys.
+7. Do NOT add any fields not listed in the schema above. Extra fields will cause a validation error.
+8. The requirement_matches array must be included (can be empty if no requirements found).
 
 Candidate Resume:
 {resume_text}"""
@@ -271,6 +366,92 @@ def save_valid_evaluation(supabase, job_id, run_id, provider, model_name, resume
     return eval_id
 
 
+# ─── Async evaluation coroutine ─────────────────────────────────────────────
+
+async def _evaluate_single_job_async(
+    job: dict,
+    supabase,
+    run_id: str,
+    provider: str,
+    model_name: str,
+    resume_id: str,
+    system_prompt: str,
+    max_tokens: int,
+    temperature: float,
+    stats: dict,
+    stats_lock: asyncio.Lock,
+    semaphore: asyncio.Semaphore,
+    stop_on_quota_error: bool = False,
+    quota_exhausted_flag: list = None,
+) -> None:
+    job_id = job["id"]
+    raw_response = None
+
+    async with semaphore:
+        if quota_exhausted_flag and quota_exhausted_flag[0]:
+            return
+        try:
+            t0 = datetime.now(timezone.utc)
+            user_prompt = build_user_prompt(job)
+            raw_response = await call_llm_raw_async(
+                system_prompt=system_prompt,
+                user_prompt=user_prompt,
+                provider=provider,
+                model=model_name,
+                max_tokens=max_tokens,
+                temperature=temperature,
+            )
+            elapsed = (datetime.now(timezone.utc) - t0).total_seconds()
+            print(f"  [{job.get('company_name')} | {job.get('job_title')}] LLM done in {elapsed:.1f}s")
+
+            try:
+                parsed_json = extract_json_object(raw_response)
+            except (json.JSONDecodeError, ValueError) as e:
+                save_failed_evaluation(supabase, job_id, run_id, provider, model_name, raw_response, "invalid_json", str(e))
+                print(f"  [{job.get('company_name')}] PARSE ERROR: {e}")
+                async with stats_lock:
+                    stats["parse_failed"] += 1
+                    stats["error"] += 1
+                return
+
+            try:
+                llm_resp = LLMEvaluationResponse.model_validate(flatten_llm_json(parsed_json))
+            except ValidationError as e:
+                save_failed_evaluation(supabase, job_id, run_id, provider, model_name, raw_response, "schema_error", str(e))
+                print(f"  [{job.get('company_name')}] SCHEMA ERROR: {e}")
+                async with stats_lock:
+                    stats["schema_failed"] += 1
+                    stats["error"] += 1
+                return
+
+            decision_mode = os.getenv("ATS_DECISION_MODE", "practical").lower()
+            computed = build_computed_evaluation(llm_resp, mode=decision_mode)
+            save_valid_evaluation(supabase, job_id, run_id, provider, model_name, resume_id, raw_response, computed, parsed_json)
+
+            bucket_key = computed.final_bucket.lower()
+            print(f"  [{job.get('company_name')} | {job.get('job_title')}] → {computed.final_bucket} (score={computed.computed_ats_score})")
+            async with stats_lock:
+                stats["evaluated"] += 1
+                if bucket_key in stats:
+                    stats[bucket_key] += 1
+                if ATS_PROOF_LAYER_ENABLED and computed.requirement_matches:
+                    stats["proof_rows_inserted"] += len(computed.requirement_matches)
+
+        except Exception as e:
+            if stop_on_quota_error and is_quota_error(e):
+                if quota_exhausted_flag is not None:
+                    quota_exhausted_flag[0] = True
+                print(f"  [{job.get('company_name')}] QUOTA ERROR: {e}")
+            else:
+                if raw_response:
+                    save_failed_evaluation(supabase, job_id, run_id, provider, model_name, raw_response, "llm_error", str(e))
+                else:
+                    supabase.table("jobs").update({"agent_status": "error"}).eq("id", job_id).execute()
+                print(f"  [{job.get('company_name')}] ERROR: {e}")
+            async with stats_lock:
+                stats["error"] += 1
+
+
 # ─── Stages ─────────────────────────────────────────────────────────────
 
 def run_fetch_stage(config: dict) -> tuple[dict, list]:
@@ -329,7 +510,14 @@ def run_evaluation_stage(config: dict) -> tuple[dict, dict]:
     temperature = float(os.getenv("LLM_TEMPERATURE", "0"))
     stop_on_quota_error = llm_config.get("stop_on_quota_error", False)
 
-    pending_jobs_resp = supabase.table("v_openclaw_pending_jobs").select("*").limit(max_jobs).execute()
+    pending_jobs_resp = (
+        supabase.table("v_openclaw_pending_jobs")
+        .select("*")
+        .order("priority", desc=False)
+        .order("date_added", desc=True)
+        .limit(max_jobs)
+        .execute()
+    )
     pending_jobs = pending_jobs_resp.data
 
     if not pending_jobs:
@@ -344,75 +532,45 @@ def run_evaluation_stage(config: dict) -> tuple[dict, dict]:
     }).execute()
     run_id = run_resp.data[0]["id"]
 
-    stats = {"qualified": 0, "ambiguous": 0, "disqualified": 0, "error": 0, "evaluated": 0, "parse_failed": 0, "schema_failed": 0, "proof_rows_inserted": 0}
+    stats = {"qualified": 0, "ambiguous": 0, "disqualified": 0, "error": 0, "evaluated": 0, "parse_failed": 0, "schema_failed": 0, "proof_rows_inserted": 0, "run_id": run_id}
     job_ids = [j["id"] for j in pending_jobs]
-    quota_exhausted = False
-    quota_error_message = ""
+    quota_exhausted_flag = [False]
     system_prompt = build_system_prompt(active_resume["resume_text"])
+    concurrency = llm_config.get("max_concurrent_evaluations", 5)
 
     try:
         supabase.table("jobs").update({"agent_status": "in_progress"}).in_("id", job_ids).execute()
-        batch_size = llm_config.get("batch_size", 5)
 
-        for i in range(0, len(pending_jobs), batch_size):
-            if quota_exhausted:
-                break
-            batch = pending_jobs[i : i + batch_size]
-            for job in batch:
-                job_id = job["id"]
-                raw_response = None
-                try:
-                    user_prompt = build_user_prompt(job)
-                    raw_response = call_llm_raw(
-                        system_prompt=system_prompt,
-                        user_prompt=user_prompt,
-                        provider=provider,
-                        model=model_name,
-                        max_tokens=max_tokens,
-                        temperature=temperature,
-                    )
+        print(f"  Evaluating {len(pending_jobs)} jobs (concurrency={concurrency})")
 
-                    try:
-                        parsed_json = extract_json_object(raw_response)
-                    except (json.JSONDecodeError, ValueError) as e:
-                        save_failed_evaluation(supabase, job_id, run_id, provider, model_name, raw_response, "invalid_json", str(e))
-                        stats["parse_failed"] += 1
-                        stats["error"] += 1
-                        continue
+        async def _run_batch():
+            lock = asyncio.Lock()
+            sem = asyncio.Semaphore(concurrency)
+            await asyncio.gather(*[
+                _evaluate_single_job_async(
+                    job=job,
+                    supabase=supabase,
+                    run_id=run_id,
+                    provider=provider,
+                    model_name=model_name,
+                    resume_id=active_resume["id"],
+                    system_prompt=system_prompt,
+                    max_tokens=max_tokens,
+                    temperature=temperature,
+                    stats=stats,
+                    stats_lock=lock,
+                    semaphore=sem,
+                    stop_on_quota_error=stop_on_quota_error,
+                    quota_exhausted_flag=quota_exhausted_flag,
+                )
+                for job in pending_jobs
+            ])
 
-                    try:
-                        llm_resp = LLMEvaluationResponse.model_validate(parsed_json)
-                    except ValidationError as e:
-                        save_failed_evaluation(supabase, job_id, run_id, provider, model_name, raw_response, "schema_error", str(e))
-                        stats["schema_failed"] += 1
-                        stats["error"] += 1
-                        continue
+        asyncio.run(_run_batch())
 
-                    decision_mode = os.getenv("ATS_DECISION_MODE", "practical").lower()
-                    computed = build_computed_evaluation(llm_resp, mode=decision_mode)
-                    eval_id = save_valid_evaluation(supabase, job_id, run_id, provider, model_name, active_resume["id"], raw_response, computed, parsed_json)
-
-                    stats["evaluated"] += 1
-                    bucket_key = computed.final_bucket.lower()
-                    if bucket_key in stats:
-                        stats[bucket_key] += 1
-                        
-                    if ATS_PROOF_LAYER_ENABLED and computed.requirement_matches:
-                        stats["proof_rows_inserted"] += len(computed.requirement_matches)
-
-                except Exception as e:
-                    if stop_on_quota_error and is_quota_error(e):
-                        quota_exhausted = True
-                        quota_error_message = f"LLM provider quota limit reached after {stats['evaluated']} evaluations"
-                        break
-                    else:
-                        if raw_response:
-                            save_failed_evaluation(supabase, job_id, run_id, provider, model_name, raw_response, "llm_error", str(e))
-                        else:
-                            supabase.table("jobs").update({"agent_status": "error"}).eq("id", job_id).execute()
-                        stats["error"] += 1
-
+        quota_exhausted = quota_exhausted_flag[0]
         if quota_exhausted:
+            quota_error_message = f"LLM provider quota limit reached after {stats['evaluated']} evaluations"
             supabase.table("jobs").update({"agent_status": "pending"}).in_("id", job_ids).eq("agent_status", "in_progress").execute()
             supabase.table("openclaw_agent_runs").update({"status": "failed", "error_message": quota_error_message, "evaluated_count": stats["evaluated"], "completed_at": datetime.now(timezone.utc).isoformat()}).eq("id", run_id).execute()
             return _build_stage_result("Evaluation", "warning", len(pending_jobs), stats["evaluated"], stats["error"], started_at, [quota_error_message]), stats
@@ -480,36 +638,76 @@ def run_notification_stage(config: dict, stats: dict, csv_path: str = None) -> d
         return _build_stage_result("Notification", "failed", 0, 0, 1, started_at, [str(e)])
 
 
-def run_full_cycle(config: dict) -> dict:
+def _notify_telegram(config: dict, message: str, csv_path: str = None) -> None:
+    tg = config.get("telegram", {})
+    chat_id = tg.get("chat_id")
+    openclaw_bin = tg.get("openclaw_bin", "openclaw")
+    if not chat_id:
+        return
+    cmd = [openclaw_bin, "message", "send", "--channel", "telegram", "--target", chat_id, "--message", message]
+    if csv_path and os.path.exists(csv_path):
+        cmd += ["--media", csv_path]
+    try:
+        subprocess.run(cmd, timeout=30, check=False)
+        print(f"  Telegram notification sent to {chat_id}")
+    except Exception as e:
+        print(f"  [!] Telegram notification failed: {e}")
+
+
+def run_full_cycle(config: dict, skip_fetch: bool = False) -> dict:
     print("=== Starting OpenClaw Orchestrator ===")
     if not os.getenv("SUPABASE_URL") or not os.getenv("SUPABASE_SERVICE_ROLE_KEY"):
         raise ValueError("Error: SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY not set in .env.")
 
     results = {}
-    
-    print("\n[1] Fetching jobs...")
-    fetch_res, fetched_jobs = run_fetch_stage(config)
-    results["fetch"] = fetch_res
-    if fetch_res["status"] == "failed":
-        print(f"Fetch failed: {fetch_res['errors']}")
-        return results
-    
-    print("\n[2] Deduplicating...")
-    dedup_res, new_jobs, duplicates = run_dedup_stage(config, fetched_jobs)
-    results["dedup"] = dedup_res
-    
-    print("\n[3] Inserting jobs...")
-    insert_res = run_insert_stage(config, new_jobs)
-    results["insert"] = insert_res
-    
-    print("\n[4] Prefiltering...")
-    prefilter_res = run_prefilter_stage(config)
-    results["prefilter"] = prefilter_res
-    
+    prefilter_res = {"errors": [], "status": "skipped"}
+
+    if skip_fetch:
+        print("\n[1–4] Skipped (--skip-fetch)")
+        fetch_res = _build_stage_result("Fetch", "skipped")
+        dedup_res = _build_stage_result("Dedup", "skipped")
+        insert_res = _build_stage_result("Insert", "skipped")
+        results["fetch"] = fetch_res
+        results["dedup"] = dedup_res
+        results["insert"] = insert_res
+        results["prefilter"] = prefilter_res
+    else:
+        print("\n[1] Fetching jobs...")
+        fetch_res, fetched_jobs = run_fetch_stage(config)
+        results["fetch"] = fetch_res
+        if fetch_res["status"] == "failed":
+            print(f"Fetch failed: {fetch_res['errors']}")
+            _notify_telegram(config, f"❌ Pipeline failed at Fetch stage\n{fetch_res['errors']}")
+            return results
+
+        print("\n[2] Deduplicating...")
+        dedup_res, new_jobs, duplicates = run_dedup_stage(config, fetched_jobs)
+        results["dedup"] = dedup_res
+        if dedup_res["status"] == "failed":
+            print(f"  [!] Dedup failed: {dedup_res['errors']}")
+            _notify_telegram(config, f"❌ Pipeline failed at Dedup stage\n{dedup_res['errors']}")
+            return results
+
+        print("\n[3] Inserting jobs...")
+        insert_res = run_insert_stage(config, new_jobs)
+        results["insert"] = insert_res
+        if insert_res["status"] == "failed":
+            print(f"  [!] Insert failed: {insert_res['errors']}")
+            _notify_telegram(config, f"❌ Pipeline failed at Insert stage\n{insert_res['errors']}")
+            return results
+
+        print("\n[4] Prefiltering...")
+        prefilter_res = run_prefilter_stage(config)
+        results["prefilter"] = prefilter_res
+        if prefilter_res["status"] == "failed":
+            print(f"  [!] Prefilter failed: {prefilter_res['errors']}")
+
     print("\n[5] Evaluating...")
     eval_res, stats = run_evaluation_stage(config)
     results["evaluation"] = eval_res
-    
+    if eval_res["status"] in ("failed", "warning") and eval_res.get("errors"):
+        print(f"  [!] Evaluation {eval_res['status']}: {eval_res['errors']}")
+
     print("\n[6] Verifying proof...")
     ver_res = run_verification_stage(config)
     results["verification"] = ver_res
@@ -520,11 +718,32 @@ def run_full_cycle(config: dict) -> dict:
     export_config = config.get("exports", {})
     csv_path = None
     if export_config.get("enabled", True):
-        out_dir = export_config.get("output_dir", "outputs")
-        out_path = os.path.join(os.path.dirname(__file__), "..", "..", out_dir)
+        out_dir = os.path.expanduser(export_config.get("output_dir", "outputs"))
+        if os.path.isabs(out_dir):
+            out_path = out_dir
+        else:
+            out_path = os.path.join(os.path.dirname(__file__), "..", "..", out_dir)
         os.makedirs(out_path, exist_ok=True)
         supabase = get_supabase_client()
-        ranked_jobs = supabase.table("v_openclaw_ranked_jobs").select("*").execute().data
+        run_id = stats.get("run_id")
+        if run_id:
+            run_job_ids = [
+                row["job_id"]
+                for row in supabase.table("job_evaluations")
+                .select("job_id")
+                .eq("agent_run_id", run_id)
+                .execute()
+                .data
+            ]
+            ranked_jobs = (
+                supabase.table("v_openclaw_ranked_jobs")
+                .select("*")
+                .in_("job_id", run_job_ids)
+                .execute()
+                .data
+            ) if run_job_ids else []
+        else:
+            ranked_jobs = supabase.table("v_openclaw_ranked_jobs").select("*").execute().data
         if ranked_jobs:
             csv_path = os.path.join(out_path, f"openclaw_export_{datetime.now().strftime('%Y%m%d_%H%M%S')}.csv")
             with open(csv_path, "w", newline="", encoding="utf-8") as f:
@@ -544,16 +763,32 @@ def run_full_cycle(config: dict) -> dict:
         counts = {"pass": 0, "ambiguous": 0, "discard": 0}
 
     print("\n=== OpenClaw Orchestration Summary ===")
-    print(f"Fetched              : {fetch_res['output_count']}")
-    print(f"Duplicates           : {dedup_res['input_count'] - dedup_res['output_count']}")
-    print(f"Inserted             : {insert_res['output_count']}")
+    print(f"Fetched              : {fetch_res.get('output_count', 0)}")
+    print(f"Duplicates           : {dedup_res.get('input_count', 0) - dedup_res.get('output_count', 0)}")
+    print(f"Inserted             : {insert_res.get('output_count', 0)}")
     print(f"Prefilter pass       : {counts.get('pass', 0)}")
     print(f"Prefilter ambiguous  : {counts.get('ambiguous', 0)}")
     print(f"Prefilter discarded  : {counts.get('discard', 0)}")
     print(f"Evaluated            : {stats.get('evaluated', 0)}")
+    print(f"Qualified            : {stats.get('qualified', 0)}")
+    print(f"Ambiguous            : {stats.get('ambiguous', 0)}")
+    print(f"Disqualified         : {stats.get('disqualified', 0)}")
+    print(f"Errors               : {stats.get('error', 0)}")
     print(f"Proof rows inserted  : {stats.get('proof_rows_inserted', 0)}")
     print(f"Parse failures       : {stats.get('parse_failed', 0)}")
     print(f"Schema failures      : {stats.get('schema_failed', 0)}")
     print(f"Provider errors      : {stats.get('error', 0) - stats.get('parse_failed', 0) - stats.get('schema_failed', 0)}")
-    
+
+    print("\n[8] Sending Telegram notification...")
+    _notify_telegram(
+        config=config,
+        message=(
+            f"✅ Run complete\n"
+            f"Fetched: {fetch_res.get('output_count', 0)}  |  New: {insert_res.get('output_count', 0)}  |  Evaluated: {stats.get('evaluated', 0)}\n"
+            f"Qualified: {stats.get('qualified', 0)}  |  Ambiguous: {stats.get('ambiguous', 0)}"
+            f"  |  Disqualified: {stats.get('disqualified', 0)}  |  Errors: {stats.get('error', 0)}"
+        ),
+        csv_path=csv_path,
+    )
+
     return results

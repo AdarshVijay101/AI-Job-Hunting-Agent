@@ -1,6 +1,9 @@
 services:
   dashboard:
-    image: ${IMAGE:-jha-dashboard:latest}
+    image: ${IMAGE:-bhargavram0211/job-hunt-agent-dashboard:v2.0}
+    build:
+      context: .
+      dockerfile: Dockerfile
     container_name: jha-dashboard
     restart: unless-stopped
     ports:

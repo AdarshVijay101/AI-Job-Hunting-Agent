@@ -2,19 +2,23 @@ poll_interval_hours: 4
 pipeline_command: "{python} scripts/run_pipeline.py"
 
 llm:
-  provider: "anthropic"
-  model: "claude-sonnet-4-6"
+  provider: openai_compatible
+  model: google/gemma-4-26b-a4b-it
   fit_threshold: 70
-  max_jobs_per_run: 5
-  batch_size: 5
+  max_jobs_per_run: 100
+  max_concurrent_evaluations: 20
   stop_on_quota_error: true
 
 exports:
   enabled: true
   format: "csv"
-  output_dir: "outputs"
+  output_dir: "~/.openclaw/workspace/jha_output"
 
 notifications:
   enabled: true
   channel: "console"
   webhook_url_env: "NOTIFICATION_WEBHOOK_URL"
+
+telegram:
+  chat_id: "1040771834"
+  openclaw_bin: "/opt/homebrew/bin/openclaw"

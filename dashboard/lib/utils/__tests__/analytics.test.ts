@@ -17,6 +17,7 @@ const makeJob = (overrides: Partial<{
   agent_status: string
   final_bucket: string | null
   latest_ats_score: number | null
+  prefilter_reasons: { reason_code: string; reason_text: string }[] | null
 }> = {}) => ({
   id: crypto.randomUUID(),
   company_name: 'Acme',
@@ -25,6 +26,7 @@ const makeJob = (overrides: Partial<{
   agent_status: 'pending',
   final_bucket: null,
   latest_ats_score: null,
+  prefilter_reasons: null,
   ...overrides,
 })
 

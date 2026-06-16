@@ -6,6 +6,7 @@ from dotenv import load_dotenv
 load_dotenv()
 
 APIFY_RUN_SYNC_URL = "https://api.apify.com/v2/acts/{actor_id}/run-sync-get-dataset-items"
+MAX_RUNS = 10
 
 
 def load_config(config_path: str = "config/agent.yaml") -> dict:
@@ -65,8 +66,92 @@ def normalize_item(item: dict) -> dict | None:
         "jd":           item.get("description_text"),
         "posted_at":    item.get("date_posted"),
         "job_id":       item.get("id"),
-        "source":       _resolve_ats(item.get("source_domain")),
+        "source":       item.get("source") or None,
     }
+
+
+def _resolve_runs(apify_cfg: dict) -> list[dict]:
+    """
+    Build a list of run_input dicts from config.
+
+    Supports two formats:
+      - New format: base + runs[] list (each run merged on top of base)
+      - Legacy format: single run_input block (treated as one run)
+
+    Returns at most MAX_RUNS entries.
+    """
+    base = apify_cfg.get("base", {})
+    runs = apify_cfg.get("runs")
+
+    if runs is not None:
+        if not isinstance(runs, list):
+            raise ValueError("apify.runs must be a list")
+        if len(runs) > MAX_RUNS:
+            raise ValueError(f"apify.runs has {len(runs)} entries; maximum is {MAX_RUNS}")
+
+        resolved = []
+        for run in runs:
+            merged = {**base}
+            label = run.pop("label", None) if isinstance(run, dict) else None
+            if isinstance(run, dict):
+                merged.update(run)
+            resolved.append((label, merged))
+        return resolved
+
+    # Legacy: single run_input block
+    run_input = apify_cfg.get("run_input", {})
+    return [(None, run_input)]
+
+
+def _fetch_single_run(
+    actor_id: str,
+    token: str,
+    run_input: dict,
+    label: str | None,
+    seen_links: set[str],
+) -> tuple[list[dict], int]:
+    """
+    Execute one Apify run and return (new_jobs, skipped_count).
+    new_jobs contains only items whose listing_link is not in seen_links.
+    seen_links is updated in-place.
+    """
+    url = APIFY_RUN_SYNC_URL.format(actor_id=actor_id)
+    tag = f"[{label}]" if label else "[run]"
+
+    print(f"  {tag} Starting Apify run — input: {run_input.get('ats', 'all ATSs')}")
+    response = httpx.post(
+        url,
+        json=run_input,
+        params={"token": token},
+        timeout=300,
+    )
+    response.raise_for_status()
+
+    raw_items = response.json()
+    if isinstance(raw_items, dict):
+        raw_items = raw_items.get("items", [])
+
+    new_jobs = []
+    skipped = 0
+    cross_run_dupes = 0
+
+    for item in raw_items:
+        normalized = normalize_item(item)
+        if normalized is None:
+            skipped += 1
+            continue
+        link = normalized["listing_link"]
+        if link in seen_links:
+            cross_run_dupes += 1
+            continue
+        seen_links.add(link)
+        new_jobs.append(normalized)
+
+    print(
+        f"  {tag} {len(new_jobs)} new jobs "
+        f"({skipped} skipped — no URL, {cross_run_dupes} cross-run dupes)"
+    )
+    return new_jobs, skipped
 
 
 def fetch_jobs(config_path: str = "config/agent.yaml") -> list[dict]:
@@ -82,33 +167,23 @@ def fetch_jobs(config_path: str = "config/agent.yaml") -> list[dict]:
     if not actor_id:
         raise ValueError("apify.actor_id is missing in config")
 
-    run_input = apify_cfg.get("run_input", {})
-    url = APIFY_RUN_SYNC_URL.format(actor_id=actor_id)
+    runs = _resolve_runs(apify_cfg)
+    print(f"Fetching jobs across {len(runs)} Apify run(s)…")
 
-    response = httpx.post(
-        url,
-        json=run_input,
-        params={"token": token},
-        timeout=300,
+    all_jobs: list[dict] = []
+    seen_links: set[str] = set()
+    total_skipped = 0
+
+    for label, run_input in runs:
+        jobs, skipped = _fetch_single_run(actor_id, token, run_input, label, seen_links)
+        all_jobs.extend(jobs)
+        total_skipped += skipped
+
+    print(
+        f"Total: {len(all_jobs)} jobs fetched "
+        f"({total_skipped} skipped — no listing_link)"
     )
-    response.raise_for_status()
+    if not all_jobs:
+        print("WARNING: All runs returned 0 usable items")
 
-    raw_items = response.json()
-    # endpoint returns either a list directly or {"items": [...]}
-    if isinstance(raw_items, dict):
-        raw_items = raw_items.get("items", [])
-
-    jobs = []
-    skipped = 0
-    for item in raw_items:
-        normalized = normalize_item(item)
-        if normalized is None:
-            skipped += 1
-        else:
-            jobs.append(normalized)
-
-    print(f"Fetched {len(jobs)} jobs from Apify ({skipped} skipped — no listing_link)")
-    if not jobs:
-        print("WARNING: Actor returned 0 usable items")
-
-    return jobs
+    return all_jobs

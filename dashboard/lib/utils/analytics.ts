@@ -6,6 +6,7 @@ export interface AnalyticsJob {
   agent_status: string
   final_bucket: string | null
   latest_ats_score: number | null
+  prefilter_reasons: { reason_code: string; reason_text: string }[] | null
 }
 
 export interface AnalyticsEval {

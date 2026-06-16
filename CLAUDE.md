@@ -16,22 +16,33 @@ Run any script from the repo root with the venv active. The `.env` file is loade
 
 ## Project Status
 
-**Team 1 (script pipeline) is complete.** The full fetch → dedup → preprocess → pre-filter pipeline is built and tested. `v_openclaw_pending_jobs` is live and populated.
+**Both teams are complete.** The full pipeline is operational end-to-end:
 
-Team 2 (OpenClaw agent) picks up from here — see `README.md` for the handoff contract.
+- **Team 1 (script pipeline):** fetch → dedup → preprocess → pre-filter. `v_openclaw_pending_jobs` is live.
+- **Team 2 (OpenClaw agent):** ATS evaluation engine with deterministic Python scoring, granular proof layer, and pluggable LLM provider. Three Supabase views serve the dashboard.
+- **Dashboard:** Next.js read-only frontend in `dashboard/`. Dockerized for deployment.
 
 ## What This Is
 
-Job Harvest Agent (JHA) — an automated pipeline that fetches job postings via Apify, applies deterministic script-based pre-filtering, then runs an OpenClaw LLM agent to score and rank remaining postings against a user's profile. Output is a ranked "approved list" delivered via notification.
+Job Harvest Agent (JHA) — an automated pipeline that fetches job postings via Apify, applies deterministic script-based pre-filtering, then runs an OpenClaw LLM agent to score and rank remaining postings against a user's profile. The LLM is an **evidence extractor only** — Python deterministically computes all scores and decisions.
 
 ## Running the Pipeline
 
 ```bash
-# Normal run (fetch → dedup → insert → prefilter new jobs only)
+# Team 1: fetch → dedup → insert → prefilter new jobs
 python scripts/run_pipeline.py
 
-# Reprocess all existing jobs through pre-filter (e.g. after updating phrase_lists.yaml)
+# Team 1: reprocess all jobs through pre-filter (e.g. after updating phrase_lists.yaml)
 python scripts/run_pipeline.py --reprocess
+
+# Team 2: full OpenClaw evaluation cycle
+python scripts/run_openclaw_cycle.py
+
+# Team 2: scheduler-friendly wrapper (stdout progress, cron-safe)
+python scripts/openclaw_entrypoint.py
+
+# Team 2: with LLM override
+python scripts/openclaw_entrypoint.py --llm-provider openai --llm-model gpt-4o
 ```
 
 ## Testing
@@ -45,148 +56,278 @@ pytest tests/unit/ -v
 # Integration tests — require .env with Supabase + Apify credentials
 pytest tests/ -m integration -v
 
-# All non-integration tests (same as unit-only)
+# All non-integration tests
 pytest tests/ -m "not integration" -v
+
+# Dashboard tests (Vitest)
+cd dashboard && npx vitest run
 ```
 
-Unit tests cover `html_stripper`, `location_fallback`, and `pre_filter` (pure functions, no DB).  
-Integration tests cover `db_connection`, `apify_fetch`, `deduplicator`, and `inserter`.
-
 ## Architecture
-
-The system uses a **two-team model** with Supabase (PostgreSQL) as the sole communication layer between teams. There are no direct calls between the script layer and the agent.
 
 ```
 [Scheduler] → [Apify fetch] → [Deduplicator] → [Preprocessor] → [Pre-filter scripts]
                                                                           ↓
                                                                [Supabase: jobs table]
                                                                           ↓
-                                              [OpenClaw agent reads v_openclaw_pending_jobs]
+                                              [OpenClaw reads v_openclaw_pending_jobs]
                                                                           ↓
-                                                         [job_evaluations table + notifications]
+                                        [LLM extracts evidence JSON (Pydantic-validated)]
+                                                                          ↓
+                                   [Python engine scores + buckets + generates proof rows]
+                                                                          ↓
+                              [job_evaluations + ats_requirement_matches + openclaw_agent_runs]
+                                                                          ↓
+                                                    [Dashboard reads 3 Supabase views]
 ```
 
-**Script layer (Team 1) owns:** `jobs`, `resume_versions`, `v_openclaw_pending_jobs` view  
-**OpenClaw layer (Team 2) owns:** `job_evaluations`, `openclaw_agent_runs`, `v_openclaw_ranked_jobs` view
+**Team 1 owns:** `jobs`, `resume_versions`, `v_openclaw_pending_jobs`
+**Team 2 owns:** `job_evaluations`, `ats_requirement_matches`, `openclaw_agent_runs`, `v_openclaw_ranked_jobs`, `v_ats_match_proof`, `v_ats_evaluation_summary`
+**Dashboard:** read-only; only writes `jobs.is_bookmarked` and `jobs.notes`
 
 ## Repository Structure
 
 ```
 job-hunt-agent/
 ├── src/
-│   ├── db.py                        # shared Supabase client
+│   ├── db.py                            # shared Supabase client
+│   ├── contracts/
+│   │   └── job_evaluation_contract.py   # Pydantic LLM schema + Python scoring engine (source of truth)
 │   ├── fetch/
-│   │   └── apify_client.py          # Apify REST fetch + field normalization
+│   │   └── apify_client.py              # Apify REST fetch + field normalization
+│   ├── orchestration/
+│   │   └── openclaw_orchestrator.py     # central conductor — full lifecycle in-memory
 │   └── pipeline/
-│       ├── deduplicator.py          # listing_link dedup + seen_count upsert
-│       ├── html_stripper.py         # regex HTML → plain text
-│       ├── location_fallback.py     # Apify location + regex fallback
-│       ├── inserter.py              # bulk insert into jobs table
-│       └── pre_filter.py            # FR-10/11/12 phrase matching rules
+│       ├── deduplicator.py              # listing_link dedup + seen_count upsert
+│       ├── html_stripper.py             # regex HTML → plain text
+│       ├── location_fallback.py         # Apify location + regex fallback
+│       ├── inserter.py                  # bulk insert into jobs table
+│       └── pre_filter.py               # FR-10/11/12 phrase matching rules
 ├── config/
-│   ├── agent.yaml                   # Apify actor config + run_input
-│   ├── profile.yaml                 # user eligibility flags (controls pre-filter rules)
-│   └── phrase_lists.yaml            # curated phrase lists for FR-10/11/12
+│   ├── agent.yaml                       # Apify actor config + run_input
+│   ├── profile.yaml                     # user eligibility flags (controls pre-filter rules)
+│   └── phrase_lists.yaml               # curated phrase lists for FR-10/11/12
 ├── scripts/
-│   └── run_pipeline.py              # full pipeline runner
+│   ├── run_pipeline.py                  # Team 1 full pipeline runner
+│   ├── run_openclaw_cycle.py            # Team 2 manual entry point
+│   ├── openclaw_entrypoint.py           # scheduler/cron wrapper
+│   ├── recompute_ats_decisions.py       # re-score existing evals without LLM calls
+│   ├── evaluate_ats_accuracy.py         # precision/recall audit against gold labels
+│   └── check_llm_provider.py           # LLM config diagnostics (--dry-run-config, --live-test)
+├── data/
+│   ├── ats_gold_labels.csv              # 5-label ground truth (needs expansion to 20–50)
+│   └── ats_gold_labels_template.csv     # template for adding new labels
+├── scratch/
+│   └── verify_ats_match_proof.py        # verify proof rows exist for valid evaluations
 ├── tests/
-│   ├── conftest.py                  # load_dotenv for all tests
+│   ├── conftest.py
 │   ├── unit/
-│   │   ├── test_html_stripper.py    # 12 tests — pure functions, no DB
-│   │   ├── test_location_fallback.py # 10 tests — pure functions, no DB
-│   │   └── test_pre_filter.py       # 7 tests  — pure functions, no DB
+│   │   ├── test_html_stripper.py
+│   │   ├── test_location_fallback.py
+│   │   └── test_pre_filter.py
 │   └── integration/
-│       ├── conftest.py              # supabase_client fixture
-│       ├── test_db_connection.py    # Phase 1 — tables/views accessible
-│       ├── test_apify_fetch.py      # Phase 2 — live Apify call
-│       ├── test_deduplicator.py     # Phase 3 — insert/dedup/seen_count
-│       └── test_inserter.py         # Phase 4 — insert + html strip + status
+│       ├── conftest.py
+│       ├── test_db_connection.py
+│       ├── test_apify_fetch.py
+│       ├── test_deduplicator.py
+│       └── test_inserter.py
 ├── sql_migrations/
-│   ├── schema_preprocessing.sql     # Team 1 tables + handoff view
-│   ├── schema_openclaw_processing.sql  # Team 2 tables + ranked view
-│   └── schema_dedup_helpers.sql     # increment_seen_batch() RPC function
-├── .env                             (gitignored)
+│   ├── schema_preprocessing.sql          # Team 1 tables + handoff view
+│   ├── schema_dedup_helpers.sql          # increment_seen_batch() RPC function
+│   ├── schema_openclaw_processing.sql    # job_evaluations, openclaw_agent_runs, v_openclaw_ranked_jobs
+│   ├── add_ats_requirement_matches.sql   # proof layer table + indexes
+│   ├── add_ats_match_proof_view.sql      # v_ats_match_proof view
+│   ├── add_ats_dashboard_summary_view.sql # v_ats_evaluation_summary view
+│   ├── add_work_authorization.sql        # work_authorization JSONB column on resume_versions
+│   ├── add_relocation_notes.sql          # relocation_preference + relocation_notes on resume_versions
+│   ├── update_pending_jobs_view_priority.sql # adds priority column (pass=0, ambiguous=1) to v_openclaw_pending_jobs
+│   ├── add_resume_structured_fields.sql     # adds structured fields (name, email, linkedin, etc.) to resume_versions
+│   └── add_all_evaluated_jobs_view.sql      # v_openclaw_all_evaluated_jobs — full eval history (no is_latest filter)
+├── docs/
+│   └── bhargav_handoff/                 # 12 Team 2 handoff docs (architecture, schema, runbook, etc.)
+├── dashboard/                           # Next.js dashboard (see dashboard/README.md)
+├── .env                                 (gitignored)
 ├── requirements.txt
-├── CLAUDE.md
-├── PLAN.md
-└── Job_Harvest_Agent_SRS_v1.3.md
+└── CLAUDE.md
 ```
+
+**Migration order:** `schema_preprocessing.sql` → `schema_dedup_helpers.sql` → `schema_openclaw_processing.sql` → `add_ats_requirement_matches.sql` → `add_ats_match_proof_view.sql` → `add_ats_dashboard_summary_view.sql` → `add_work_authorization.sql` → `add_relocation_notes.sql` → `update_pending_jobs_view_priority.sql` → `add_resume_structured_fields.sql` → `add_all_evaluated_jobs_view.sql`
 
 ## Database Schema
 
-Run migrations in order: `schema_preprocessing.sql` → `schema_dedup_helpers.sql` → `schema_openclaw_processing.sql`.
-
 ### `jobs` table (core state machine)
 
-Key columns and their lifecycle:
-- `jd` — HTML-stripped plain text (HTML is never stored)
-- `listing_link` — UNIQUE; used for deduplication (upsert on conflict)
+- `jd` — HTML-stripped plain text
+- `listing_link` — UNIQUE; dedup key
 - `prefilter_decision` — `not_run` → `pass | ambiguous | discard | error`
 - `agent_status` — `not_ready` → `pending` → `in_progress | skipped` → `evaluated | error`
-- `final_bucket` — set by OpenClaw: `QUALIFIED | AMBIGUOUS | DISQUALIFIED`
+- `final_bucket` — `QUALIFIED | AMBIGUOUS | DISQUALIFIED`
 - `latest_ats_score`, `latest_evaluated_at` — denormalized from `job_evaluations.is_latest = true`
 - `prefilter_reasons` / `disqualifier_flags` — JSONB arrays of `{reason_code, reason_text}`
+- `is_bookmarked` (bool), `notes` (text) — only columns the dashboard may write
 
 ### `job_evaluations` table
 
-One row per evaluation per job. `is_latest = true` marks the current evaluation. Before inserting a new evaluation for a job, set `is_latest = false` on prior rows for that `job_id`.
+One row per evaluation per job. `is_latest = true` marks the active evaluation.
 
-Scoring dimensions (each 0–100): `tech_stack_score`, `seniority_score`, `domain_score`, `clearance_score`, `overall_fit_score` → aggregate `ats_score`.
+Scoring columns: `ats_score`, `decision`, `confidence`, `tech_stack_score`, `seniority_score`, `domain_score`, `clearance_score`, `overall_fit_score`, `hard_gate_found`, `matched_required_skills`, `missing_required_skills`, `matched_preferred_skills`, `missing_preferred_skills` (JSONB), `reasoning_summary`, `recommendation`, `top_strengths`, `top_gaps`, `risk_flags`.
 
-### Handoff view
+### `ats_requirement_matches` table (proof layer)
 
-`v_openclaw_pending_jobs` filters to `prefilter_decision IN ('pass', 'ambiguous') AND agent_status = 'pending' AND jd IS NOT NULL`. OpenClaw reads only this view each run.
+One row per requirement per evaluation. Key columns: `evaluation_id`, `job_id`, `resume_id`, `requirement_type` (tech_stack/seniority/domain/clearance), `requirement_importance` (HARD_GATE/REQUIRED/PREFERRED/RESPONSIBILITY), `requirement_text`, `matched` (bool), `match_strength` (EXACT/STRONG/PARTIAL/WEAK/NONE), `jd_evidence_quote`, `resume_evidence_quote`, `score_awarded`, `max_score`, `explanation`, `uncertainty_reason`.
+
+### `openclaw_agent_runs` table
+
+One row per evaluation batch. Key columns: `run_type` (scheduled/manual/reprocess), `model_name`, `resume_id`, `status` (started/completed/failed), `input_count`, `evaluated_count`, `qualified_count`, `ambiguous_count`, `disqualified_count`, `error_count`, `started_at`, `completed_at`.
+
+### Dashboard views (read-only contracts)
+
+| View | Purpose | Dashboard page |
+|---|---|---|
+| `v_openclaw_ranked_jobs` | All evaluated jobs; filter to QUALIFIED+AMBIGUOUS for approved | Approved Jobs, All Jobs |
+| `v_ats_evaluation_summary` | Per-evaluation proof counts (matched/missing/hard-gate stats) | ATS Summary page |
+| `v_ats_match_proof` | Per-requirement rows with evidence quotes | Proof Drawer |
+
+**Critical:** Dashboard must never recompute scores. Trust the views. Python backend is the sole source of truth for all scoring.
+
+## ATS Scoring Engine
+
+### Supported role types
+
+The scoring formula is calibrated for **technical IC and architect roles only**. Non-technical roles (Business Analyst, Product Manager, Consultant, Program Manager) will be systematically under-scored because tech stack gets 45% weight with no neutralization rule. See `FINDINGS.md` for the full breakdown and the open question on making weights configurable.
+
+✅ Correct: Software/Backend/Frontend/Full Stack Engineer, Data/ML Engineer, DevOps/SRE, Solutions/Cloud Architect
+⚠️ Distorted: Technical Consultant (may land AMBIGUOUS when qualified)
+❌ Broken: Business Analyst, Product Manager, Consultant, Program/Project Manager
+
+### Dimensions and weights (total 100 points)
+
+| Dimension | Weight | Notes |
+|---|---|---|
+| Tech Stack | **45%** | Frameworks, languages, tools — no neutralization, always applied |
+| Seniority | **30%** | Years of experience, leadership — always applied |
+| Domain | **15%** | Industry fit — substituted with 70 if job doesn't require it |
+| Clearance | **10%** | Security clearance — substituted with 70 if job doesn't require it |
+
+### Decision buckets
+
+- **QUALIFIED** — ATS score ≥ 70 AND no hard gate failure
+- **AMBIGUOUS** — ATS score 40–69 AND no hard gate failure
+- **DISQUALIFIED** — ATS score < 40 OR core skill family absent OR true hard gate failed
+
+### Decision modes (`ATS_DECISION_MODE` env var)
+
+- `practical` (default) — forgives minor gaps; years-of-exp gaps and missing preferred skills reduce score but don't auto-disqualify
+- `strict` — any required skill gap or YoE gap → automatic DISQUALIFIED
+- `aggressive` — lower thresholds, heavily favors candidate
+
+### True hard gates (force DISQUALIFIED in all modes)
+
+Active security clearance required, ITAR/citizenship conflicts, work authorization issues, mandatory degrees/licenses, years-of-experience gap > 2 years. Location/onsite requirements are **never** a hard gate — governed by relocation preference rules, score penalty only.
+
+### Source of truth file
+
+`src/contracts/job_evaluation_contract.py` — contains `LLMEvaluationResponse` (Pydantic), `compute_ats_score()`, `assign_final_bucket()`, hard gate detection, and proof row generation. **Do not duplicate this logic in the dashboard.**
 
 ## Pipeline Logic
 
-### Pre-filter rules (script layer, zero LLM cost)
+### Pre-filter rules (Team 1, zero LLM cost)
 
-Three rules, each gated by `config/profile.yaml` eligibility flags:
-
-| Rule | Trigger flag | Discard reason code |
+| Rule | Trigger flag | Reason code |
 |---|---|---|
 | FR-10: Sponsorship | `eligibility.sponsorship_needed = true` | `SPONSORSHIP_NOT_OFFERED` |
 | FR-11: ITAR | `eligibility.itar_eligible = false` | `ITAR_RESTRICTION` |
 | FR-12: Active clearance | `clearance_current = false` | `ACTIVE_CLEARANCE_REQUIRED` |
 
-FR-12 nuance: if `clearance_eligible = true`, only "active required on day one" phrases discard; conditional phrases (`"ability to obtain"`, `"clearable"`) pass through as `ambiguous`.
+FR-12: if `clearance_eligible = true`, only "active required on day one" phrases discard; conditional phrases pass as `ambiguous`.
 
-Phrase lists in `config/phrase_lists.yaml` use **full phrases only** — never single keywords.
+After pre-filter: `discard` → `agent_status = 'skipped'`, `final_bucket = 'DISQUALIFIED'`; `pass/ambiguous` → `agent_status = 'pending'`.
 
-After pre-filter:
-- `discard` → `agent_status = 'skipped'`, `final_bucket = 'DISQUALIFIED'`
-- `pass` → `agent_status = 'pending'`
-- `ambiguous` → `agent_status = 'pending'`, `disqualifier_flags` populated
+### OpenClaw evaluation flow (Team 2)
 
-### OpenClaw agent reasoning (Team 2)
-
-1. **Implicit disqualifier detection** — contextual signals not catchable by keyword matching
-2. **5-dimension scoring** — tech stack, seniority, domain, clearance, overall fit; each 0–100
-3. **Decision** — `ats_score < llm_fit_threshold` → `DISQUALIFIED`; above → `QUALIFIED` or `AMBIGUOUS`
-4. **Write-back** — update `jobs.latest_ats_score`, `jobs.final_bucket`, `jobs.agent_status = 'evaluated'`
-
-`llm_fit_threshold` is model-dependent and must be calibrated per LLM.
+1. Reads `v_openclaw_pending_jobs` (`prefilter_decision IN ('pass','ambiguous') AND agent_status = 'pending' AND jd IS NOT NULL`)
+2. Fires up to `max_concurrent_evaluations` LLM calls in parallel using `asyncio.gather` + `asyncio.Semaphore`. Each coroutine sends job JD + active resume to the LLM and awaits the structured JSON response.
+3. `flatten_llm_json()` normalises common LLM quirks (nested sections, boolean coercion) before Pydantic validation; truly malformed responses → marked `error`
+4. Python engine computes `ats_score`, `final_bucket`, hard gate decision
+5. Explodes validated JSON into individual rows in `ats_requirement_matches`
+6. Writes back to `job_evaluations` (is_latest), updates `jobs` denormalized columns, inserts run record to `openclaw_agent_runs`
 
 ## Configuration Files
 
-- `config/profile.yaml` — eligibility flags; controls which pre-filter rules run and how strictly
-- `config/agent.yaml` — Apify actor ID, run_input parameters (timeRange, limit, titleSearch, etc.)
-- `config/phrase_lists.yaml` — phrase lists for FR-10/11/12; user-editable, full phrases only
+- `config/profile.yaml` — eligibility flags; controls pre-filter rule activation
+- `config/agent.yaml` — Apify actor ID + run_input parameters
+- `config/phrase_lists.yaml` — phrase lists for FR-10/11/12; full phrases only, never single keywords
+- `config/openclaw.yaml` — OpenClaw scheduler config; key LLM settings: `max_jobs_per_run`, `max_concurrent_evaluations` (default 5), `stop_on_quota_error`
 
 ## Environment Variables
 
 ```
+# Supabase
 SUPABASE_URL=
 SUPABASE_SERVICE_ROLE_KEY=
+
+# Apify (Team 1)
 APIFY_TOKEN=
+
+# LLM (Team 2) — provider is fully pluggable, no code changes needed to switch
+LLM_PROVIDER=anthropic          # anthropic | openai | deepseek | qwen | openai_compatible | ollama
+LLM_MODEL=                      # e.g. claude-sonnet-4-6, gpt-4o, qwen2.5:7b
+LLM_MAX_TOKENS=12000
+LLM_TEMPERATURE=0
+
+ANTHROPIC_API_KEY=
+OPENAI_API_KEY=
+DEEPSEEK_API_KEY=
+QWEN_API_KEY=
+OPENAI_COMPATIBLE_API_KEY=
+OPENAI_COMPATIBLE_BASE_URL=
+OLLAMA_BASE_URL=http://localhost:11434
+
+# ATS engine behavior
+ATS_PROOF_LAYER_ENABLED=true
+ATS_DECISION_MODE=practical     # practical | strict | aggressive
 ```
+
+## LLM Diagnostics
+
+```bash
+# Validate config without spending tokens
+python scripts/check_llm_provider.py --dry-run-config
+
+# Test with a different provider
+python scripts/check_llm_provider.py --dry-run-config --llm-provider ollama --llm-model qwen2.5:7b
+
+# Live API test (spends tokens)
+python scripts/check_llm_provider.py --live-test
+```
+
+## ATS Accuracy Auditing
+
+```bash
+# Run metrics against gold labels (data/ats_gold_labels.csv)
+python scripts/evaluate_ats_accuracy.py
+
+# Dry-run recompute of existing evaluations (no DB writes)
+python scripts/recompute_ats_decisions.py --gold-only
+
+# Apply recompute (mutates DB)
+python scripts/recompute_ats_decisions.py --gold-only --apply
+
+# Verify proof rows exist for all valid evaluations
+python scratch/verify_ats_match_proof.py
+```
+
+Current baseline (5 labels — not statistically significant): 80% accuracy, 100% precision, 100% recall. Target: 20–50 labels.
 
 ## Decision Reason Codes
 
 `DUPLICATE_POSTING` | `SPONSORSHIP_NOT_OFFERED` | `ITAR_RESTRICTION` | `ACTIVE_CLEARANCE_REQUIRED` | `IMPLICIT_DISQUALIFIER` | `LOW_FIT_SCORE`
 
-## Open Questions (for Team 2)
+## Known Limitations
 
-1. Which LLM is the primary target? (`llm_fit_threshold` calibration is model-specific)
-2. Which notification channels are available on the deployment environment?
-3. Maximum token budget per OpenClaw run? (Affects batch sizing)
+- Gold label dataset has only 5 examples; cannot claim production-grade accuracy until 20–50 labeled
+- Local LLMs (Ollama 7B/13B) have higher JSON validation failure rates (~1–2% expected even with cloud models)
+- `SUPABASE_SERVICE_ROLE_KEY` bypasses RLS — must stay backend-only; dashboard must never receive it
+- Do not build auto-apply automation; ATS engine is a pre-filter, not a hiring manager
+- **Scoring bias:** formula is calibrated for technical roles only; non-technical roles are mis-bucketed (see `FINDINGS.md`)
+- **Doc/code discrepancy (resolved):** earlier docs stated weights of 55/25/10/10; actual code is 45/30/15/10 — all docs corrected, see `FINDINGS.md`
