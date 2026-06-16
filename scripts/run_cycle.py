@@ -1,6 +1,5 @@
 """
-OpenClaw Cycle Runner
-Refactored to use the new Orchestrator module.
+JHA Pipeline Cycle Runner
 """
 
 import argparse
@@ -15,11 +14,11 @@ if sys.platform == "win32" and hasattr(sys.stdout, "reconfigure"):
     sys.stderr.reconfigure(encoding="utf-8", errors="replace")
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-from src.orchestration.openclaw_orchestrator import run_full_cycle
+from src.orchestration.pipeline_orchestrator import run_full_cycle
 
 load_dotenv()
 
-CONFIG_PATH = os.path.join(os.path.dirname(__file__), "..", "config", "openclaw.yaml")
+CONFIG_PATH = os.path.join(os.path.dirname(__file__), "..", "config", "pipeline.yaml")
 
 def load_config():
     if not os.path.exists(CONFIG_PATH):
@@ -37,8 +36,6 @@ def main():
         orchestrator_result = run_full_cycle(config, skip_fetch=args.skip_fetch)
     except Exception as e:
         print(f"\n[!] Uncaught exception: {e}")
-        from src.orchestration.openclaw_orchestrator import _notify_telegram
-        _notify_telegram(config, f"❌ Pipeline crashed\n{type(e).__name__}: {e}")
         sys.exit(1)
 
     # Check if verification failed
@@ -46,6 +43,6 @@ def main():
     if ver_res and ver_res["status"] == "failed":
         print("\n[!] Exiting with warning: ATS Match Proof Verification failed.")
         sys.exit(1)
-        
+
 if __name__ == "__main__":
     main()
