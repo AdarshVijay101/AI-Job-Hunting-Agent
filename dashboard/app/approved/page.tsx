@@ -33,12 +33,12 @@ async function fetchApprovedPage(searchParams: SearchParams): Promise<{ jobs: Ap
 
   const [countResult, dataResult, sourcesResult] = await Promise.all([
     applyFilters(
-      sb.from('v_openclaw_ranked_jobs').select('*', { count: 'exact', head: true })
+      sb.from('v_ranked_jobs').select('*', { count: 'exact', head: true })
     ),
     applyFilters(
-      sb.from('v_openclaw_ranked_jobs').select('*')
+      sb.from('v_ranked_jobs').select('*')
     ).order(effectiveSort, { ascending: dir === 'asc' }).range(from, to),
-    sb.from('v_openclaw_ranked_jobs').select('source').not('source', 'is', null),
+    sb.from('v_ranked_jobs').select('source').not('source', 'is', null),
   ])
 
   if (countResult.error) throw new Error(countResult.error.message)

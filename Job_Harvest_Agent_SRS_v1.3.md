@@ -95,7 +95,7 @@ The JHA separates responsibilities clearly: scripts handle everything that does 
 | 3. Deduplication | Script | Checks `listing_link` against Supabase. Drops already-seen postings. |
 | 4. Preprocessing | Script | Strips HTML, runs location fallback, writes clean row to `jobs` table. |
 | 5. Pre-filter | Script | Phrase-based pass for unambiguous discard conditions. Zero LLM cost. |
-| 6. Agent Reasoning | OpenClaw | Reads `v_openclaw_pending_jobs`. Implicit disqualifier detection, fit scoring, ranking. |
+| 6. Agent Reasoning | OpenClaw | Reads `v_pending_jobs`. Implicit disqualifier detection, fit scoring, ranking. |
 | 7. Output Routing | OpenClaw | Writes to `job_evaluations`, updates `jobs`. |
 | 8. Notification | OpenClaw | Sends structured run summary to configured channel. |
 
@@ -121,7 +121,7 @@ The JHA separates responsibilities clearly: scripts handle everything that does 
         +--> PASS → prefilter_decision = 'pass', agent_status = 'pending'
         |
         v
-[OpenClaw Agent reads v_openclaw_pending_jobs]
+[OpenClaw Agent reads v_pending_jobs]
     - Implicit disqualifier detection
     - Fit scoring via structured rubric
     - Approved list prioritization
@@ -218,7 +218,7 @@ Conditional phrases forwarded to OpenClaw when `clearance_eligible: true`: `"abi
 
 ### 3.4 OpenClaw Agent Reasoning
 
-OpenClaw reads exclusively from `v_openclaw_pending_jobs`, which filters to postings where `prefilter_decision IN ('pass', 'ambiguous')` and `agent_status = 'pending'`.
+OpenClaw reads exclusively from `v_pending_jobs`, which filters to postings where `prefilter_decision IN ('pass', 'ambiguous')` and `agent_status = 'pending'`.
 
 #### FR-14: Implicit Disqualifier Detection
 The agent SHALL assess each posting for disqualifying signals that cannot be detected by keyword matching. Examples: defense-adjacent language ("supports classified programs"), implicit citizenship requirements, domain-specific constraints embedded in descriptive text. Postings with identified implicit disqualifiers SHALL be written to `job_evaluations` with `decision = 'DISQUALIFIED'` and a human-readable `disqualification_reasons` entry.
@@ -249,7 +249,7 @@ The agent SHALL distinguish between postings requiring an active clearance and p
 Postings with an `ats_score` below the configured threshold SHALL have `decision = 'DISQUALIFIED'`. Postings meeting or exceeding the threshold SHALL have `decision = 'QUALIFIED'` or `'AMBIGUOUS'` based on confidence. After writing to `job_evaluations`, the agent SHALL update `jobs.latest_ats_score`, `jobs.final_bucket`, `jobs.latest_evaluated_at`, and `jobs.agent_status = 'evaluated'`.
 
 #### FR-20: Approved List Prioritization
-The agent SHALL rank all approved postings by `ats_score` descending. The `v_openclaw_ranked_jobs` view reflects this ordering.
+The agent SHALL rank all approved postings by `ats_score` descending. The `v_ranked_jobs` view reflects this ordering.
 
 ---
 
@@ -433,8 +433,8 @@ The schema is split into two files reflecting team ownership:
 
 | File | Owner | Contains |
 |---|---|---|
-| `schema_your_side.sql` | Team Member 1 | `jobs`, `resume_versions`, `v_openclaw_pending_jobs` |
-| `schema_his_side.sql` | Team Member 2 | `openclaw_agent_runs`, `job_evaluations`, `v_openclaw_ranked_jobs` |
+| `schema_your_side.sql` | Team Member 1 | `jobs`, `resume_versions`, `v_pending_jobs` |
+| `schema_his_side.sql` | Team Member 2 | `openclaw_agent_runs`, `job_evaluations`, `v_ranked_jobs` |
 
 Team Member 1 runs their file first to set up the Supabase project, then shares access. Team Member 2 runs their file on top. Each team member owns their tables and does not modify the other's.
 
@@ -484,7 +484,7 @@ Team Member 1 runs their file first to set up the Supabase project, then shares 
 | Hard discard by script | `discard` | `skipped` | `DISQUALIFIED` |
 | Preprocessing error | `error` | `error` | *(null)* |
 
-**OpenClaw reads from:** `v_openclaw_pending_jobs`
+**OpenClaw reads from:** `v_pending_jobs`
 
 **OpenClaw writes to:** `job_evaluations` (set previous `is_latest = false` on same `job_id` before inserting)
 
@@ -494,8 +494,8 @@ Team Member 1 runs their file first to set up the Supabase project, then shares 
 
 | View | Purpose |
 |---|---|
-| `v_openclaw_pending_jobs` | What OpenClaw reads; filtered to `prefilter_decision IN ('pass', 'ambiguous')` and `agent_status = 'pending'` |
-| `v_openclaw_ranked_jobs` | Post-evaluation; joins latest evaluation to each job, ordered by decision then `ats_score` descending |
+| `v_pending_jobs` | What OpenClaw reads; filtered to `prefilter_decision IN ('pass', 'ambiguous')` and `agent_status = 'pending'` |
+| `v_ranked_jobs` | Post-evaluation; joins latest evaluation to each job, ordered by decision then `ats_score` descending |
 
 ---
 

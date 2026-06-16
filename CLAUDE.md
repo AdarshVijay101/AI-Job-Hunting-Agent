@@ -18,7 +18,7 @@ Run any script from the repo root with the venv active. The `.env` file is loade
 
 **Pipeline is fully operational end-to-end:**
 
-- **Collection pipeline:** fetch → dedup → preprocess → pre-filter. `v_openclaw_pending_jobs` is live.
+- **Collection pipeline:** fetch → dedup → preprocess → pre-filter. `v_pending_jobs` is live.
 - **ATS evaluation engine:** deterministic Python scoring, granular proof layer, and pluggable LLM provider. Three Supabase views serve the dashboard.
 - **Dashboard:** Next.js read-only frontend in `dashboard/`. Dockerized for deployment.
 
@@ -70,7 +70,7 @@ cd dashboard && npx vitest run
                                                                           ↓
                                                                [Supabase: jobs table]
                                                                           ↓
-                                              [Pipeline reads v_openclaw_pending_jobs]
+                                              [Pipeline reads v_pending_jobs]
                                                                           ↓
                                         [LLM extracts evidence JSON (Pydantic-validated)]
                                                                           ↓
@@ -81,8 +81,8 @@ cd dashboard && npx vitest run
                                                     [Dashboard reads 3 Supabase views]
 ```
 
-**Team 1 owns:** `jobs`, `resume_versions`, `v_openclaw_pending_jobs`
-**Team 2 owns:** `job_evaluations`, `ats_requirement_matches`, `openclaw_agent_runs`, `v_openclaw_ranked_jobs`, `v_ats_match_proof`, `v_ats_evaluation_summary`
+**Team 1 owns:** `jobs`, `resume_versions`, `v_pending_jobs`
+**Team 2 owns:** `job_evaluations`, `ats_requirement_matches`, `openclaw_agent_runs`, `v_ranked_jobs`, `v_ats_match_proof`, `v_ats_evaluation_summary`
 **Dashboard:** read-only; only writes `jobs.is_bookmarked` and `jobs.notes`
 
 ## Repository Structure
@@ -133,15 +133,15 @@ job-hunt-agent/
 ├── sql_migrations/
 │   ├── schema_preprocessing.sql          # Team 1 tables + handoff view
 │   ├── schema_dedup_helpers.sql          # increment_seen_batch() RPC function
-│   ├── schema_openclaw_processing.sql    # job_evaluations, openclaw_agent_runs, v_openclaw_ranked_jobs
+│   ├── schema_openclaw_processing.sql    # job_evaluations, openclaw_agent_runs, v_ranked_jobs
 │   ├── add_ats_requirement_matches.sql   # proof layer table + indexes
 │   ├── add_ats_match_proof_view.sql      # v_ats_match_proof view
 │   ├── add_ats_dashboard_summary_view.sql # v_ats_evaluation_summary view
 │   ├── add_work_authorization.sql        # work_authorization JSONB column on resume_versions
 │   ├── add_relocation_notes.sql          # relocation_preference + relocation_notes on resume_versions
-│   ├── update_pending_jobs_view_priority.sql # adds priority column (pass=0, ambiguous=1) to v_openclaw_pending_jobs
+│   ├── update_pending_jobs_view_priority.sql # adds priority column (pass=0, ambiguous=1) to v_pending_jobs
 │   ├── add_resume_structured_fields.sql     # adds structured fields (name, email, linkedin, etc.) to resume_versions
-│   └── add_all_evaluated_jobs_view.sql      # v_openclaw_all_evaluated_jobs — full eval history (no is_latest filter)
+│   └── add_all_evaluated_jobs_view.sql      # v_all_evaluated_jobs — full eval history (no is_latest filter)
 ├── docs/
 │   └── bhargav_handoff/                 # 12 Team 2 handoff docs (architecture, schema, runbook, etc.)
 ├── dashboard/                           # Next.js dashboard (see dashboard/README.md)
@@ -183,7 +183,7 @@ One row per evaluation batch. Key columns: `run_type` (scheduled/manual/reproces
 
 | View | Purpose | Dashboard page |
 |---|---|---|
-| `v_openclaw_ranked_jobs` | All evaluated jobs; filter to QUALIFIED+AMBIGUOUS for approved | Approved Jobs, All Jobs |
+| `v_ranked_jobs` | All evaluated jobs; filter to QUALIFIED+AMBIGUOUS for approved | Approved Jobs, All Jobs |
 | `v_ats_evaluation_summary` | Per-evaluation proof counts (matched/missing/hard-gate stats) | ATS Summary page |
 | `v_ats_match_proof` | Per-requirement rows with evidence quotes | Proof Drawer |
 
@@ -244,7 +244,7 @@ After pre-filter: `discard` → `agent_status = 'skipped'`, `final_bucket = 'DIS
 
 ### Evaluation flow
 
-1. Reads `v_openclaw_pending_jobs` (`prefilter_decision IN ('pass','ambiguous') AND agent_status = 'pending' AND jd IS NOT NULL`)
+1. Reads `v_pending_jobs` (`prefilter_decision IN ('pass','ambiguous') AND agent_status = 'pending' AND jd IS NOT NULL`)
 2. Fires up to `max_concurrent_evaluations` LLM calls in parallel using `asyncio.gather` + `asyncio.Semaphore`. Each coroutine sends job JD + active resume to the LLM and awaits the structured JSON response.
 3. `flatten_llm_json()` normalises common LLM quirks (nested sections, boolean coercion) before Pydantic validation; truly malformed responses → marked `error`
 4. Python engine computes `ats_score`, `final_bucket`, hard gate decision

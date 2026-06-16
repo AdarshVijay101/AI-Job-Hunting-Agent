@@ -54,7 +54,7 @@ All enum → color mappings live here. Components never hardcode colors.
 - Pre-filter discard breakdown by reason code
 
 ### 2. Approved Jobs
-- Source: `v_openclaw_ranked_jobs`
+- Source: `v_ranked_jobs`
 - Ranked table: QUALIFIED → AMBIGUOUS, sorted by `ats_score` desc
 - Filter toolbar: ATS source, date range
 - Slide panel: full JD, 5 dimension scores, reasoning summary, strengths/gaps, risk flags, apply link

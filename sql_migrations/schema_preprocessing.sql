@@ -1,6 +1,6 @@
 -- Job Harvest Agent — Your Side
 -- Tables: jobs, resume_versions
--- View: v_openclaw_pending_jobs (handoff to OpenClaw)
+-- View: v_pending_jobs (handoff to evaluation pipeline)
 -- Run this in Supabase SQL editor first.
 
 -- Enums
@@ -45,10 +45,10 @@ create table resume_versions (
     created_at      timestamptz not null default now()
 );
 
--- Handoff view: what OpenClaw reads each run
--- Only jobs that passed or were flagged ambiguous by your scripts,
--- are pending agent evaluation, and have a populated jd.
-create or replace view v_openclaw_pending_jobs as
+-- Handoff view: jobs the evaluation pipeline reads each run.
+-- Only jobs that passed or were flagged ambiguous by pre-filter scripts,
+-- are pending evaluation, and have a populated jd.
+create or replace view v_pending_jobs as
 select
     j.id,
     j.job_id,

@@ -509,7 +509,7 @@ def run_evaluation_stage(config: dict) -> tuple[dict, dict]:
     stop_on_quota_error = llm_config.get("stop_on_quota_error", False)
 
     pending_jobs_resp = (
-        supabase.table("v_openclaw_pending_jobs")
+        supabase.table("v_pending_jobs")
         .select("*")
         .order("priority", desc=False)
         .order("date_added", desc=True)
@@ -690,14 +690,14 @@ def run_full_cycle(config: dict, skip_fetch: bool = False) -> dict:
                 .data
             ]
             ranked_jobs = (
-                supabase.table("v_openclaw_ranked_jobs")
+                supabase.table("v_ranked_jobs")
                 .select("*")
                 .in_("job_id", run_job_ids)
                 .execute()
                 .data
             ) if run_job_ids else []
         else:
-            ranked_jobs = supabase.table("v_openclaw_ranked_jobs").select("*").execute().data
+            ranked_jobs = supabase.table("v_ranked_jobs").select("*").execute().data
         if ranked_jobs:
             csv_path = os.path.join(out_path, f"jha_export_{datetime.now().strftime('%Y%m%d_%H%M%S')}.csv")
             with open(csv_path, "w", newline="", encoding="utf-8") as f:

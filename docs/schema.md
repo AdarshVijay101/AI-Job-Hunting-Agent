@@ -89,13 +89,13 @@ This document provides the exact introspected schema for the tables and views th
 
 ## 2. Views (Dashboard Contract)
 
-### View: `v_openclaw_ranked_jobs`
+### View: `v_ranked_jobs`
 **Purpose**: Main feed for approved/evaluated jobs. Joins `jobs` and latest `job_evaluations`.
 
 Columns: `job_id`, `source`, `company_name`, `job_title`, `location`, `listing_link`, `posted_at`, `final_bucket`, `latest_ats_score`, `latest_evaluated_at`, `is_bookmarked`, `notes`, `evaluation_id`, `ats_score`, `decision`, `confidence`, `tech_stack_score`, `seniority_score`, `domain_score`, `clearance_score`, `overall_fit_score`, `reasoning_summary`, `recommendation`, `top_strengths`, `top_gaps`, `matched_required_skills`, `missing_required_skills`, `hard_gate_found`, `risk_flags`, `evaluated_at`.
 
-### View: `v_openclaw_all_evaluated_jobs`
-**Purpose**: Same as above, but includes jobs that were manually evaluated or re-evaluated, providing a full history view if needed. (Structure mirrors `v_openclaw_ranked_jobs`).
+### View: `v_all_evaluated_jobs`
+**Purpose**: Same as above, but includes jobs that were manually evaluated or re-evaluated, providing a full history view if needed. (Structure mirrors `v_ranked_jobs`).
 
 ### View: `v_ats_evaluation_summary`
 **Purpose**: High-level summary of the latest evaluations with aggregated proof counts. Use this for the ATS overview page.

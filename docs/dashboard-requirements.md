@@ -8,7 +8,7 @@ This document specifies how the frontend dashboard should be built to consume th
 ---
 
 ## 1. Approved Jobs Page
-**Source View**: `v_openclaw_ranked_jobs`
+**Source View**: `v_ranked_jobs`
 
 **Purpose**: The primary feed for the user to review jobs they should apply to.
 **Filter**: Only show rows where `final_bucket` IN ('QUALIFIED', 'AMBIGUOUS'). Do NOT show 'DISQUALIFIED'.
@@ -27,7 +27,7 @@ This document specifies how the frontend dashboard should be built to consume th
 ---
 
 ## 2. All Evaluated Jobs Page
-**Source View**: `v_openclaw_all_evaluated_jobs`
+**Source View**: `v_all_evaluated_jobs`
 
 **Purpose**: The historical log of every job the engine looked at.
 **Filter**: None. Show QUALIFIED, AMBIGUOUS, and DISQUALIFIED.

@@ -4,7 +4,7 @@
 
 All 5 pages from GUI_PLAN.md are complete. Team 2 shipped three Supabase views but the dashboard hasn't consumed two of them yet. This plan adds:
 
-1. **SQL migration** — one missing view (`v_openclaw_all_evaluated_jobs`)
+1. **SQL migration** — one missing view (`v_all_evaluated_jobs`)
 2. **ATS Evaluation Summary page** — new page reading `v_ats_evaluation_summary`
 3. **Proof Drawer component** — per-requirement evidence panel reading `v_ats_match_proof`
 
@@ -13,13 +13,13 @@ All 5 pages from GUI_PLAN.md are complete. Team 2 shipped three Supabase views b
 ## Chunk Breakdown
 
 ### Chunk A — SQL Migration
-**Scope:** Create the missing `v_openclaw_all_evaluated_jobs` view.
+**Scope:** Create the missing `v_all_evaluated_jobs` view.
 
 - Create `sql_migrations/add_all_evaluated_jobs_view.sql`
-- Same join as `v_openclaw_ranked_jobs` but without `is_latest = true` filter — exposes full evaluation history per job
+- Same join as `v_ranked_jobs` but without `is_latest = true` filter — exposes full evaluation history per job
 - Run manually in Supabase SQL editor
 
-**Verify:** View appears in Supabase, `select * from v_openclaw_all_evaluated_jobs limit 5` returns rows.
+**Verify:** View appears in Supabase, `select * from v_all_evaluated_jobs limit 5` returns rows.
 
 ---
 

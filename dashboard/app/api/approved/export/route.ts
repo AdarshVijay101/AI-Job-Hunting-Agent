@@ -35,7 +35,7 @@ export async function GET(request: NextRequest) {
   let offset = 0
   while (true) {
     const { data, error } = await applyFilters(
-      sb.from('v_openclaw_ranked_jobs').select(
+      sb.from('v_ranked_jobs').select(
         'job_id, company_name, job_title, location, source, ats_score, decision, posted_at, evaluated_at, listing_link'
       )
     ).order(effectiveSort, { ascending: dir === 'asc' }).range(offset, offset + CHUNK - 1)

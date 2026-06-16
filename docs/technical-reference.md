@@ -78,7 +78,7 @@ run_full_cycle(config)
 │       Discarded jobs → agent_status = 'skipped', final_bucket = 'DISQUALIFIED'
 │
 ├── [5] run_evaluation_stage()
-│       Reads v_openclaw_pending_jobs (agent_status = 'pending', jd IS NOT NULL)
+│       Reads v_pending_jobs (agent_status = 'pending', jd IS NOT NULL)
 │       Fires up to max_concurrent_evaluations LLM calls via asyncio.gather + Semaphore
 │       Per job:
 │         1. build_system_prompt(resume_text) — resume injected once per batch
@@ -96,7 +96,7 @@ run_full_cycle(config)
 │       Spot-checks that proof rows were written for valid evaluations
 │
 └── [7] Export CSV
-        Queries v_openclaw_ranked_jobs filtered to current run's job IDs
+        Queries v_ranked_jobs filtered to current run's job IDs
         Writes CSV to config.exports.output_dir
 ```
 
@@ -270,23 +270,23 @@ One row per pipeline execution batch.
 
 | View | Purpose | Used By |
 |---|---|---|
-| `v_openclaw_pending_jobs` | `agent_status = 'pending'`, `jd IS NOT NULL`, sorted pass-first then newest | Orchestrator evaluation stage |
-| `v_openclaw_ranked_jobs` | All evaluated jobs (`is_latest = true`), joined with resume name | Approved Jobs page, All Jobs page, CSV export |
+| `v_pending_jobs` | `agent_status = 'pending'`, `jd IS NOT NULL`, sorted pass-first then newest | Orchestrator evaluation stage |
+| `v_ranked_jobs` | All evaluated jobs (`is_latest = true`), joined with resume name | Approved Jobs page, All Jobs page, CSV export |
 | `v_ats_evaluation_summary` | Per-evaluation proof row counts (matched, missing, hard gate stats) | ATS Summary page |
 | `v_ats_match_proof` | All proof rows with evidence quotes and scores | Proof Drawer |
 
 ### 2.4 Migration Order
 
 ```
-schema_preprocessing.sql                → jobs, resume_versions, v_openclaw_pending_jobs
+schema_preprocessing.sql                → jobs, resume_versions, v_pending_jobs
 schema_dedup_helpers.sql                → increment_seen_batch() RPC function
-schema_openclaw_processing.sql          → job_evaluations, openclaw_agent_runs, v_openclaw_ranked_jobs
+schema_openclaw_processing.sql          → job_evaluations, openclaw_agent_runs, v_ranked_jobs
 add_ats_requirement_matches.sql         → ats_requirement_matches table + indexes
 add_ats_match_proof_view.sql            → v_ats_match_proof
 add_ats_dashboard_summary_view.sql      → v_ats_evaluation_summary
 add_work_authorization.sql              → work_authorization JSONB on resume_versions
 add_relocation_notes.sql                → relocation_preference, relocation_notes on resume_versions
-update_pending_jobs_view_priority.sql   → adds priority column to v_openclaw_pending_jobs
+update_pending_jobs_view_priority.sql   → adds priority column to v_pending_jobs
 ```
 
 ---
@@ -315,11 +315,11 @@ Supabase
 
 | Route | Type | Data Source | Writes? |
 |---|---|---|---|
-| `/approved` | Server Component | `v_openclaw_ranked_jobs` + `jobs.jd` | No (table renders client-side) |
-| `/jobs` | Server Component | `v_openclaw_ranked_jobs` | No |
+| `/approved` | Server Component | `v_ranked_jobs` + `jobs.jd` | No (table renders client-side) |
+| `/jobs` | Server Component | `v_ranked_jobs` | No |
 | `/ats-summary` | Server Component | `v_ats_evaluation_summary` | No |
 | `/resumes` | Server Component | `resume_versions` | Yes — create, update, delete, activate via API routes |
-| `/analytics` | Server Component | `v_openclaw_ranked_jobs`, `openclaw_agent_runs` | No |
+| `/analytics` | Server Component | `v_ranked_jobs`, `openclaw_agent_runs` | No |
 | `/runs` | Server Component | `openclaw_agent_runs` + `job_evaluations` | No |
 | `/cleanup` | Server Component | None (static shell) | Yes — delete via `/api/cleanup` |
 

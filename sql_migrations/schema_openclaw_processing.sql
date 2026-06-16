@@ -1,6 +1,6 @@
 -- Job Harvest Agent — OpenClaw Side
 -- Tables: openclaw_agent_runs, job_evaluations
--- View: v_openclaw_ranked_jobs
+-- View: v_ranked_jobs
 -- Run this AFTER schema_your_side.sql is set up.
 -- Add any additional tables you need below without touching the jobs table.
 
@@ -63,8 +63,8 @@ create table job_evaluations (
     evaluated_at                timestamptz not null default now()
 );
 
--- Ranked results view: post-evaluation dashboard and notification
-create or replace view v_openclaw_ranked_jobs as
+-- Ranked results view: post-evaluation dashboard
+create or replace view v_ranked_jobs as
 select
     j.id                        as job_id,
     j.source,

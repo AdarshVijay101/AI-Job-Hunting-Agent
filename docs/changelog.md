@@ -102,7 +102,7 @@ This changelog summarizes the major architectural shifts made to reach the Final
 
 **The Issue**: When `max_jobs_per_run` is less than the total pending queue, the orchestrator was picking jobs in arbitrary order. `ambiguous` jobs (higher LLM uncertainty) were evaluated before `pass` jobs (high-confidence pre-filter matches), and older stale postings were processed ahead of fresh ones.
 
-**The Fix**: `v_openclaw_pending_jobs` now includes a `priority` column (`pass = 0`, `ambiguous = 1`). The orchestrator queries with `.order("priority", desc=False).order("date_added", desc=True)` — pass jobs first, newest within each tier.
+**The Fix**: `v_pending_jobs` now includes a `priority` column (`pass = 0`, `ambiguous = 1`). The orchestrator queries with `.order("priority", desc=False).order("date_added", desc=True)` — pass jobs first, newest within each tier.
 
 **Migration**: `sql_migrations/update_pending_jobs_view_priority.sql`.
 

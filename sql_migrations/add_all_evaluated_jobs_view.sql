@@ -3,11 +3,11 @@
 -- Run AFTER schema_openclaw_processing.sql.
 --
 -- NOTE: This view was already created by Team 2 and exists in production.
--- Identical column set to v_openclaw_ranked_jobs; the only difference is the
+-- Identical column set to v_ranked_jobs; the only difference is the
 -- absence of the `e.is_latest = true` join filter, so all historical
 -- re-evaluations are included.
 
-create or replace view v_openclaw_all_evaluated_jobs as
+create or replace view v_all_evaluated_jobs as
 select
     j.id                        as job_id,
     j.source,

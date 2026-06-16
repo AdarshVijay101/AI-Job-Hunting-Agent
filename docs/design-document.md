@@ -218,7 +218,7 @@ Rather than the dashboard querying raw tables, three pre-joined "views" serve as
 
 | View | Used By |
 |---|---|
-| `v_openclaw_ranked_jobs` | Approved Jobs page, All Jobs page |
+| `v_ranked_jobs` | Approved Jobs page, All Jobs page |
 | `v_ats_evaluation_summary` | ATS Summary page |
 | `v_ats_match_proof` | Per-requirement Proof Drawer |
 
