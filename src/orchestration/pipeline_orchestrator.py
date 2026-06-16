@@ -1,6 +1,5 @@
 """
-OpenClaw Orchestrator
-Refactored to directly call Python functions instead of shelling out.
+JHA Pipeline Orchestrator
 """
 
 import os
@@ -8,7 +7,6 @@ import sys
 import json
 import csv
 import re
-import subprocess
 from datetime import datetime, timezone
 from pydantic import ValidationError
 
@@ -612,50 +610,9 @@ def run_verification_stage(config: dict) -> dict:
         return _build_stage_result("Verification", "failed", 0, 0, 1, started_at, [str(e)])
 
 
-def run_notification_stage(config: dict, stats: dict, csv_path: str = None) -> dict:
-    started_at = datetime.now(timezone.utc).isoformat()
-    try:
-        msg = (
-            f"OpenClaw run complete.\n"
-            f"Evaluated: {stats.get('evaluated', 0)}\n"
-            f"Errors: {stats.get('error', 0)}\n"
-        )
-        if csv_path:
-            msg += f"\nCSV Export Path: {csv_path}\n"
-
-        supabase = get_supabase_client()
-        top_jobs = supabase.table("v_openclaw_ranked_jobs").select("company_name, job_title, ats_score, listing_link").eq("decision", "QUALIFIED").order("ats_score", desc=True).limit(5).execute().data
-        if top_jobs:
-            msg += "\nTop 5 Qualified Jobs:\n"
-            for tj in top_jobs:
-                msg += f"- {tj.get('company_name')} | {tj.get('job_title')} | Score: {tj.get('ats_score')}\n"
-        
-        print("\n=== Notification Summary ===")
-        print(msg)
-        print("============================")
-        return _build_stage_result("Notification", "success", 0, 0, 0, started_at)
-    except Exception as e:
-        return _build_stage_result("Notification", "failed", 0, 0, 1, started_at, [str(e)])
-
-
-def _notify_telegram(config: dict, message: str, csv_path: str = None) -> None:
-    tg = config.get("telegram", {})
-    chat_id = tg.get("chat_id")
-    openclaw_bin = tg.get("openclaw_bin", "openclaw")
-    if not chat_id:
-        return
-    cmd = [openclaw_bin, "message", "send", "--channel", "telegram", "--target", chat_id, "--message", message]
-    if csv_path and os.path.exists(csv_path):
-        cmd += ["--media", csv_path]
-    try:
-        subprocess.run(cmd, timeout=30, check=False)
-        print(f"  Telegram notification sent to {chat_id}")
-    except Exception as e:
-        print(f"  [!] Telegram notification failed: {e}")
-
 
 def run_full_cycle(config: dict, skip_fetch: bool = False) -> dict:
-    print("=== Starting OpenClaw Orchestrator ===")
+    print("=== Starting JHA Pipeline ===")
     if not os.getenv("SUPABASE_URL") or not os.getenv("SUPABASE_SERVICE_ROLE_KEY"):
         raise ValueError("Error: SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY not set in .env.")
 
@@ -677,7 +634,6 @@ def run_full_cycle(config: dict, skip_fetch: bool = False) -> dict:
         results["fetch"] = fetch_res
         if fetch_res["status"] == "failed":
             print(f"Fetch failed: {fetch_res['errors']}")
-            _notify_telegram(config, f"❌ Pipeline failed at Fetch stage\n{fetch_res['errors']}")
             return results
 
         print("\n[2] Deduplicating...")
@@ -685,7 +641,6 @@ def run_full_cycle(config: dict, skip_fetch: bool = False) -> dict:
         results["dedup"] = dedup_res
         if dedup_res["status"] == "failed":
             print(f"  [!] Dedup failed: {dedup_res['errors']}")
-            _notify_telegram(config, f"❌ Pipeline failed at Dedup stage\n{dedup_res['errors']}")
             return results
 
         print("\n[3] Inserting jobs...")
@@ -693,7 +648,6 @@ def run_full_cycle(config: dict, skip_fetch: bool = False) -> dict:
         results["insert"] = insert_res
         if insert_res["status"] == "failed":
             print(f"  [!] Insert failed: {insert_res['errors']}")
-            _notify_telegram(config, f"❌ Pipeline failed at Insert stage\n{insert_res['errors']}")
             return results
 
         print("\n[4] Prefiltering...")
@@ -714,7 +668,7 @@ def run_full_cycle(config: dict, skip_fetch: bool = False) -> dict:
     if ver_res["status"] == "failed":
         print(f"  [!] Verification warnings: {ver_res['errors']}")
         
-    print("\n[7] Exporting/notifying...")
+    print("\n[7] Exporting CSV...")
     export_config = config.get("exports", {})
     csv_path = None
     if export_config.get("enabled", True):
@@ -745,7 +699,7 @@ def run_full_cycle(config: dict, skip_fetch: bool = False) -> dict:
         else:
             ranked_jobs = supabase.table("v_openclaw_ranked_jobs").select("*").execute().data
         if ranked_jobs:
-            csv_path = os.path.join(out_path, f"openclaw_export_{datetime.now().strftime('%Y%m%d_%H%M%S')}.csv")
+            csv_path = os.path.join(out_path, f"jha_export_{datetime.now().strftime('%Y%m%d_%H%M%S')}.csv")
             with open(csv_path, "w", newline="", encoding="utf-8") as f:
                 writer = csv.DictWriter(f, fieldnames=ranked_jobs[0].keys())
                 writer.writeheader()
@@ -754,15 +708,11 @@ def run_full_cycle(config: dict, skip_fetch: bool = False) -> dict:
                     writer.writerow(row)
             print(f"  CSV exported to {csv_path}")
             
-    notif_res = run_notification_stage(config, stats, csv_path)
-    results["notification"] = notif_res
-    
-    # 6. Add OpenClaw orchestration summary
     counts = prefilter_res.get("errors", [{}])[0] if prefilter_res.get("errors") else {}
     if not isinstance(counts, dict):
         counts = {"pass": 0, "ambiguous": 0, "discard": 0}
 
-    print("\n=== OpenClaw Orchestration Summary ===")
+    print("\n=== Pipeline Summary ===")
     print(f"Fetched              : {fetch_res.get('output_count', 0)}")
     print(f"Duplicates           : {dedup_res.get('input_count', 0) - dedup_res.get('output_count', 0)}")
     print(f"Inserted             : {insert_res.get('output_count', 0)}")
@@ -778,17 +728,5 @@ def run_full_cycle(config: dict, skip_fetch: bool = False) -> dict:
     print(f"Parse failures       : {stats.get('parse_failed', 0)}")
     print(f"Schema failures      : {stats.get('schema_failed', 0)}")
     print(f"Provider errors      : {stats.get('error', 0) - stats.get('parse_failed', 0) - stats.get('schema_failed', 0)}")
-
-    print("\n[8] Sending Telegram notification...")
-    _notify_telegram(
-        config=config,
-        message=(
-            f"✅ Run complete\n"
-            f"Fetched: {fetch_res.get('output_count', 0)}  |  New: {insert_res.get('output_count', 0)}  |  Evaluated: {stats.get('evaluated', 0)}\n"
-            f"Qualified: {stats.get('qualified', 0)}  |  Ambiguous: {stats.get('ambiguous', 0)}"
-            f"  |  Disqualified: {stats.get('disqualified', 0)}  |  Errors: {stats.get('error', 0)}"
-        ),
-        csv_path=csv_path,
-    )
 
     return results
