@@ -30,7 +30,7 @@ async function countRule(
   }
 
   const { count, error } = await query
-  if (error) throw new Error(error.message)
+  if (error) throw new Error('Database error')
   return count ?? 0
 }
 
@@ -52,7 +52,7 @@ export async function GET(req: Request) {
       countRule(sb, 'terminal',     terminal),
     ])
     return NextResponse.json({ pending: pendingCount, disqualified: disqualifiedCount, skipped: skippedCount, error: errorCount, terminal: terminalCount })
-  } catch (e) {
-    return NextResponse.json({ error: String(e) }, { status: 500 })
+  } catch {
+    return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
   }
 }

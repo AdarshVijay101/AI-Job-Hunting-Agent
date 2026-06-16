@@ -32,7 +32,7 @@ export async function PATCH(
     resume_text,
   }).eq('id', id).select().single()
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+  if (error) return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
   return NextResponse.json(data)
 }
 
@@ -57,6 +57,6 @@ export async function DELETE(
   }
 
   const { error } = await sb.from('resume_versions').delete().eq('id', id)
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+  if (error) return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
   return new NextResponse(null, { status: 204 })
 }

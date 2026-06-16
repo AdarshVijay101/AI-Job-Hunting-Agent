@@ -42,7 +42,7 @@ export async function GET(request: NextRequest) {
       )
     ).order(sort, { ascending: dir === 'asc' }).range(offset, offset + CHUNK - 1)
 
-    if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+    if (error) return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
     if (!data || data.length === 0) break
     allJobs.push(...(data as unknown as JobRow[]))
     if (data.length < CHUNK) break

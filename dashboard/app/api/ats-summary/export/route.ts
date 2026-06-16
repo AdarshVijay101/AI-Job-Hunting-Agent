@@ -38,7 +38,7 @@ export async function GET(request: NextRequest) {
       )
     ).order(effectiveSort, { ascending: dir === 'asc' }).range(offset, offset + CHUNK - 1)
 
-    if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+    if (error) return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
     if (!data || data.length === 0) break
     allRows.push(...(data as unknown as SummaryRow[]))
     if (data.length < CHUNK) break
