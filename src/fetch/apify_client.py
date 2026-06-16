@@ -125,7 +125,12 @@ def _fetch_single_run(
         params={"token": token},
         timeout=300,
     )
-    response.raise_for_status()
+    try:
+        response.raise_for_status()
+    except httpx.HTTPStatusError as exc:
+        raise RuntimeError(
+            f"Apify run failed with HTTP {exc.response.status_code}"
+        ) from None
 
     raw_items = response.json()
     if isinstance(raw_items, dict):
