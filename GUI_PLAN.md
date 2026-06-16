@@ -14,7 +14,7 @@ Design system sourced from `Design_Inspo.MD` (Outreach Board). Visual tokens, la
 | Tailwind CSS 3 | All styling — dark zinc aesthetic, no component library |
 | Lucide React | Icons |
 | Recharts | Charts (funnel, bar, histogram) |
-| Supabase JS v2 | Postgres client — reads from `jobs`, `job_evaluations`, `openclaw_agent_runs` |
+| Supabase JS v2 | Postgres client — reads from `jobs`, `job_evaluations`, `pipeline_runs` |
 | Docker | Production container — multi-stage build, port 3000 |
 
 ---
@@ -66,7 +66,7 @@ All enum → color mappings live here. Components never hardcode colors.
 - Slide panel: same component reused from Approved Jobs
 
 ### 4. Run History
-- Source: `openclaw_agent_runs`
+- Source: `pipeline_runs`
 - Table: timestamp, model, status, input/evaluated/qualified/error counts, duration
 
 ### 5. Analytics

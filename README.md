@@ -82,7 +82,7 @@ Run in order in the Supabase SQL editor:
 ```
 sql_migrations/schema_preprocessing.sql           # jobs, resume_versions, v_pending_jobs
 sql_migrations/schema_dedup_helpers.sql           # increment_seen_batch() RPC
-sql_migrations/schema_openclaw_processing.sql     # job_evaluations, openclaw_agent_runs, v_ranked_jobs
+sql_migrations/schema_openclaw_processing.sql     # job_evaluations, pipeline_runs, v_ranked_jobs
 sql_migrations/add_ats_requirement_matches.sql    # proof layer table
 sql_migrations/add_ats_match_proof_view.sql       # v_ats_match_proof view
 sql_migrations/add_ats_dashboard_summary_view.sql # v_ats_evaluation_summary view

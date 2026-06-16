@@ -24,7 +24,7 @@ Phase 2:
 **8. Multi-Tenant Pipeline Execution & Scheduling**
 *   **Scheduler Integration:** Replace your manual Phase 2.1 CLI executions by building a centralized task scheduler (e.g., Celery, AWS EventBridge).
 *   **Codebase Decoupling:** Refactor the Python entry point (`scripts/openclaw_entrypoint.py`) to query the `user_profiles` table and iterate the fetch-and-evaluate cycle for every active `user_id`, rather than reading from a single local `config/profile.yaml`. 
-*   **Schema Decoupling:** Rename the `openclaw_agent_runs` logging table to support agent-agnostic execution batches. 
+*   **Schema Decoupling:** Rename the `pipeline_runs` logging table to support agent-agnostic execution batches. 
 
 **9. Figuring out a notification layer**
 *   **Notification Layer:** OpenClaw delivers run summaries and CSVs via Telegram. You must engineer a replacement delivery system (e.g., SendGrid for email or an in-app alert system) to notify candidates or agencies when new jobs are processed.

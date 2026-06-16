@@ -155,7 +155,7 @@ The OpenClaw agent SHALL trigger a harvest run on a configurable interval, defau
 The data fetch script SHALL pull job postings exclusively from configured Apify actors in V1. The actor ID SHALL be configurable without code changes. Multiple Apify actors MAY be configured for different ATS platforms (e.g. one actor for Workday, one for Greenhouse).
 
 #### FR-03: Run Logging
-Each run SHALL produce a structured log entry recording: timestamp, source, raw count fetched, post-dedup count, pre-filter discards by reason, agent discards, and approved count. Run-level counts SHALL also be written to the `openclaw_agent_runs` table.
+Each run SHALL produce a structured log entry recording: timestamp, source, raw count fetched, post-dedup count, pre-filter discards by reason, agent discards, and approved count. Run-level counts SHALL also be written to the `pipeline_runs` table.
 
 ---
 
@@ -279,7 +279,7 @@ After each run, the agent SHALL send a structured notification to the configured
 ### 4.4 Observability
 - Every filter decision SHALL produce a structured log entry with reason code and job ID
 - Token usage per OpenClaw run SHALL be logged to enable cost monitoring
-- Run-level counts SHALL be written to `openclaw_agent_runs` for historical reporting
+- Run-level counts SHALL be written to `pipeline_runs` for historical reporting
 
 ---
 
@@ -434,7 +434,7 @@ The schema is split into two files reflecting team ownership:
 | File | Owner | Contains |
 |---|---|---|
 | `schema_your_side.sql` | Team Member 1 | `jobs`, `resume_versions`, `v_pending_jobs` |
-| `schema_his_side.sql` | Team Member 2 | `openclaw_agent_runs`, `job_evaluations`, `v_ranked_jobs` |
+| `schema_his_side.sql` | Team Member 2 | `pipeline_runs`, `job_evaluations`, `v_ranked_jobs` |
 
 Team Member 1 runs their file first to set up the Supabase project, then shares access. Team Member 2 runs their file on top. Each team member owns their tables and does not modify the other's.
 
@@ -444,7 +444,7 @@ Team Member 1 runs their file first to set up the Supabase project, then shares 
 |---|---|---|
 | `jobs` | Team Member 1 (scripts write) | Core posting lifecycle from fetch to final bucket |
 | `resume_versions` | Team Member 1 (manual) | Active resume/profile text read by OpenClaw for JD matching |
-| `openclaw_agent_runs` | Team Member 2 (OpenClaw writes) | One row per evaluation batch; run-level observability |
+| `pipeline_runs` | Team Member 2 (OpenClaw writes) | One row per evaluation batch; run-level observability |
 | `job_evaluations` | Team Member 2 (OpenClaw writes) | Per-job rubric scores, skill matches, reasoning output |
 
 ### 8.4 `jobs` Table Columns

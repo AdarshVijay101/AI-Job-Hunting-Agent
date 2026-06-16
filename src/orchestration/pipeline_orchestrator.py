@@ -521,7 +521,7 @@ def run_evaluation_stage(config: dict) -> tuple[dict, dict]:
     if not pending_jobs:
         return _build_stage_result("Evaluation", "success", 0, 0, 0, started_at), {}
 
-    run_resp = supabase.table("openclaw_agent_runs").insert({
+    run_resp = supabase.table("pipeline_runs").insert({
         "run_type": "scheduled",
         "model_name": model_name,
         "resume_id": active_resume["id"],
@@ -570,16 +570,16 @@ def run_evaluation_stage(config: dict) -> tuple[dict, dict]:
         if quota_exhausted:
             quota_error_message = f"LLM provider quota limit reached after {stats['evaluated']} evaluations"
             supabase.table("jobs").update({"agent_status": "pending"}).in_("id", job_ids).eq("agent_status", "in_progress").execute()
-            supabase.table("openclaw_agent_runs").update({"status": "failed", "error_message": quota_error_message, "evaluated_count": stats["evaluated"], "completed_at": datetime.now(timezone.utc).isoformat()}).eq("id", run_id).execute()
+            supabase.table("pipeline_runs").update({"status": "failed", "error_message": quota_error_message, "evaluated_count": stats["evaluated"], "completed_at": datetime.now(timezone.utc).isoformat()}).eq("id", run_id).execute()
             return _build_stage_result("Evaluation", "warning", len(pending_jobs), stats["evaluated"], stats["error"], started_at, [quota_error_message]), stats
         else:
-            supabase.table("openclaw_agent_runs").update({"status": "completed", "evaluated_count": stats["evaluated"], "qualified_count": stats["qualified"], "ambiguous_count": stats["ambiguous"], "disqualified_count": stats["disqualified"], "error_count": stats["error"], "completed_at": datetime.now(timezone.utc).isoformat()}).eq("id", run_id).execute()
+            supabase.table("pipeline_runs").update({"status": "completed", "evaluated_count": stats["evaluated"], "qualified_count": stats["qualified"], "ambiguous_count": stats["ambiguous"], "disqualified_count": stats["disqualified"], "error_count": stats["error"], "completed_at": datetime.now(timezone.utc).isoformat()}).eq("id", run_id).execute()
             status = "success" if stats["error"] == 0 else "warning"
             return _build_stage_result("Evaluation", status, len(pending_jobs), stats["evaluated"], stats["error"], started_at), stats
 
     except Exception as e:
         supabase.table("jobs").update({"agent_status": "error"}).in_("id", job_ids).eq("agent_status", "in_progress").execute()
-        supabase.table("openclaw_agent_runs").update({"status": "failed", "error_message": str(e), "completed_at": datetime.now(timezone.utc).isoformat()}).eq("id", run_id).execute()
+        supabase.table("pipeline_runs").update({"status": "failed", "error_message": str(e), "completed_at": datetime.now(timezone.utc).isoformat()}).eq("id", run_id).execute()
         return _build_stage_result("Evaluation", "failed", len(pending_jobs), stats["evaluated"], stats["error"] + 1, started_at, [str(e)]), stats
 
 

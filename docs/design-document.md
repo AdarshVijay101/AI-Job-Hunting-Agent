@@ -210,7 +210,7 @@ Supabase is a managed PostgreSQL database hosted in the cloud. It acts as the ce
 | `job_evaluations` | Detailed per-evaluation record — scores per dimension, AI reasoning |
 | `ats_requirement_matches` | Every requirement for every job — matched/unmatched, with quotes |
 | `resume_versions` | The candidate's resume text used for evaluation |
-| `openclaw_agent_runs` | Log of every pipeline run — counts, timing, errors |
+| `pipeline_runs` | Log of every pipeline run — counts, timing, errors |
 
 **Views (what the dashboard reads):**
 
@@ -293,7 +293,7 @@ The dashboard supports a **light/dark mode toggle** (sidebar control, persisted 
                              │             SUPABASE DATABASE            │
                              │  jobs · job_evaluations                  │
                              │  ats_requirement_matches                 │
-                             │  openclaw_agent_runs                     │
+                             │  pipeline_runs                     │
                              └──────────────────────┬───────────────────┘
                                                     │ read-only views
                                                     ▼

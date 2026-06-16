@@ -76,13 +76,13 @@ cd dashboard && npx vitest run
                                                                           ↓
                                    [Python engine scores + buckets + generates proof rows]
                                                                           ↓
-                              [job_evaluations + ats_requirement_matches + openclaw_agent_runs]
+                              [job_evaluations + ats_requirement_matches + pipeline_runs]
                                                                           ↓
                                                     [Dashboard reads 3 Supabase views]
 ```
 
 **Team 1 owns:** `jobs`, `resume_versions`, `v_pending_jobs`
-**Team 2 owns:** `job_evaluations`, `ats_requirement_matches`, `openclaw_agent_runs`, `v_ranked_jobs`, `v_ats_match_proof`, `v_ats_evaluation_summary`
+**Team 2 owns:** `job_evaluations`, `ats_requirement_matches`, `pipeline_runs`, `v_ranked_jobs`, `v_ats_match_proof`, `v_ats_evaluation_summary`
 **Dashboard:** read-only; only writes `jobs.is_bookmarked` and `jobs.notes`
 
 ## Repository Structure
@@ -133,7 +133,7 @@ job-hunt-agent/
 ├── sql_migrations/
 │   ├── schema_preprocessing.sql          # Team 1 tables + handoff view
 │   ├── schema_dedup_helpers.sql          # increment_seen_batch() RPC function
-│   ├── schema_openclaw_processing.sql    # job_evaluations, openclaw_agent_runs, v_ranked_jobs
+│   ├── schema_openclaw_processing.sql    # job_evaluations, pipeline_runs, v_ranked_jobs
 │   ├── add_ats_requirement_matches.sql   # proof layer table + indexes
 │   ├── add_ats_match_proof_view.sql      # v_ats_match_proof view
 │   ├── add_ats_dashboard_summary_view.sql # v_ats_evaluation_summary view
@@ -175,7 +175,7 @@ Scoring columns: `ats_score`, `decision`, `confidence`, `tech_stack_score`, `sen
 
 One row per requirement per evaluation. Key columns: `evaluation_id`, `job_id`, `resume_id`, `requirement_type` (tech_stack/seniority/domain/clearance), `requirement_importance` (HARD_GATE/REQUIRED/PREFERRED/RESPONSIBILITY), `requirement_text`, `matched` (bool), `match_strength` (EXACT/STRONG/PARTIAL/WEAK/NONE), `jd_evidence_quote`, `resume_evidence_quote`, `score_awarded`, `max_score`, `explanation`, `uncertainty_reason`.
 
-### `openclaw_agent_runs` table
+### `pipeline_runs` table
 
 One row per evaluation batch. Key columns: `run_type` (scheduled/manual/reprocess), `model_name`, `resume_id`, `status` (started/completed/failed), `input_count`, `evaluated_count`, `qualified_count`, `ambiguous_count`, `disqualified_count`, `error_count`, `started_at`, `completed_at`.
 
@@ -249,7 +249,7 @@ After pre-filter: `discard` → `agent_status = 'skipped'`, `final_bucket = 'DIS
 3. `flatten_llm_json()` normalises common LLM quirks (nested sections, boolean coercion) before Pydantic validation; truly malformed responses → marked `error`
 4. Python engine computes `ats_score`, `final_bucket`, hard gate decision
 5. Explodes validated JSON into individual rows in `ats_requirement_matches`
-6. Writes back to `job_evaluations` (is_latest), updates `jobs` denormalized columns, inserts run record to `openclaw_agent_runs`
+6. Writes back to `job_evaluations` (is_latest), updates `jobs` denormalized columns, inserts run record to `pipeline_runs`
 
 ## Configuration Files
 

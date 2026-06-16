@@ -90,7 +90,7 @@ run_full_cycle(config)
 │         7. build_computed_evaluation() — Python computes score + bucket + proof rows
 │         8. save_valid_evaluation() or save_failed_evaluation()
 │       Writes: job_evaluations, ats_requirement_matches, updates jobs denorm columns
-│       Inserts run record to openclaw_agent_runs
+│       Inserts run record to pipeline_runs
 │
 ├── [6] run_verification_stage()
 │       Spot-checks that proof rows were written for valid evaluations
@@ -187,7 +187,7 @@ Every job posting ever seen. Central state machine for the pipeline.
 |---|---|---|
 | `id` | uuid PK | Also used as `evaluation_id` in proof rows |
 | `job_id` | uuid FK → jobs | |
-| `agent_run_id` | uuid FK → openclaw_agent_runs | Links evaluation to its run |
+| `agent_run_id` | uuid FK → pipeline_runs | Links evaluation to its run |
 | `resume_id` | uuid FK → resume_versions | Resume used for this evaluation |
 | `is_latest` | bool | True for the most recent evaluation of a job |
 | `ats_score` | float | Python-computed |
@@ -245,7 +245,7 @@ One row per requirement per evaluation. Powers the Proof Drawer.
 | `relocation_preference` | text | |
 | `work_authorization` | jsonb | `{status, needs_sponsorship, notes}` |
 
-#### `openclaw_agent_runs`
+#### `pipeline_runs`
 
 One row per pipeline execution batch.
 
@@ -280,7 +280,7 @@ One row per pipeline execution batch.
 ```
 schema_preprocessing.sql                → jobs, resume_versions, v_pending_jobs
 schema_dedup_helpers.sql                → increment_seen_batch() RPC function
-schema_openclaw_processing.sql          → job_evaluations, openclaw_agent_runs, v_ranked_jobs
+schema_openclaw_processing.sql          → job_evaluations, pipeline_runs, v_ranked_jobs
 add_ats_requirement_matches.sql         → ats_requirement_matches table + indexes
 add_ats_match_proof_view.sql            → v_ats_match_proof
 add_ats_dashboard_summary_view.sql      → v_ats_evaluation_summary
@@ -319,8 +319,8 @@ Supabase
 | `/jobs` | Server Component | `v_ranked_jobs` | No |
 | `/ats-summary` | Server Component | `v_ats_evaluation_summary` | No |
 | `/resumes` | Server Component | `resume_versions` | Yes — create, update, delete, activate via API routes |
-| `/analytics` | Server Component | `v_ranked_jobs`, `openclaw_agent_runs` | No |
-| `/runs` | Server Component | `openclaw_agent_runs` + `job_evaluations` | No |
+| `/analytics` | Server Component | `v_ranked_jobs`, `pipeline_runs` | No |
+| `/runs` | Server Component | `pipeline_runs` + `job_evaluations` | No |
 | `/cleanup` | Server Component | None (static shell) | Yes — delete via `/api/cleanup` |
 
 ### 3.3 API Routes
