@@ -129,7 +129,7 @@ export function ResumeManager({ initialResumes }: Props) {
       <SlidePanel
         open={formOpen}
         onClose={() => setFormOpen(false)}
-        title={editing ? `Edit — ${editing.resume_name ?? 'Resume'}` : 'New Resume'}
+        title={editing ? `Edit — ${editing.resume_name ?? 'Profile'}` : 'New Profile'}
       >
         <ResumeForm
           key={editing?.id ?? 'new'}
@@ -142,14 +142,14 @@ export function ResumeManager({ initialResumes }: Props) {
       {/* Toolbar */}
       <div className="mb-6 flex items-center justify-between">
         <p className="text-xs text-zinc-500">
-          {resumes.length} resume{resumes.length !== 1 ? 's' : ''}
-          {resumes.some(r => r.is_active) ? '' : ' — no active resume'}
+          {resumes.length} profile{resumes.length !== 1 ? 's' : ''}
+          {resumes.some(r => r.is_active) ? '' : ' — no active profile'}
         </p>
         <button
           onClick={openCreate}
           className="flex items-center gap-1.5 h-8 rounded bg-indigo-600 px-3 text-xs font-medium text-white hover:bg-indigo-500 transition-colors"
         >
-          <Plus size={13} /> New Resume
+          <Plus size={13} /> New Profile
         </button>
       </div>
 
@@ -166,7 +166,7 @@ export function ResumeManager({ initialResumes }: Props) {
       )}
 
       {resumes.length === 0 ? (
-        <EmptyState title="No resumes yet — create one to get started" />
+        <EmptyState title="No profiles yet — create one to get started" />
       ) : (
         <div className="space-y-3">
           {resumes.map(r => (

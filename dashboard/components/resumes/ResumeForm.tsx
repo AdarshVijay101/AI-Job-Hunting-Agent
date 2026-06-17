@@ -196,7 +196,7 @@ export function ResumeForm({ resume, onSuccess, onCancel }: Props) {
           disabled={saving}
           className="h-8 rounded bg-indigo-600 px-4 text-xs font-medium text-white hover:bg-indigo-500 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
         >
-          {saving ? 'Saving…' : isEdit ? 'Save Changes' : 'Create Resume'}
+          {saving ? 'Saving…' : isEdit ? 'Save Changes' : 'Create Profile'}
         </button>
       </div>
     </form>
