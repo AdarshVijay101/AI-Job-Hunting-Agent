@@ -8,6 +8,7 @@ create table if not exists public.pipeline_config (
 insert into public.pipeline_config (key, value) values
 
 ('apify', '{
+  "actor_id": "s3dtSTZSZWFtAVLn5",
   "base": {
     "timeRange": "24h",
     "limit": 200,

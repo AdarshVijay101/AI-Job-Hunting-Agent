@@ -265,7 +265,7 @@ After pre-filter: `discard` → `agent_status = 'skipped'`, `final_bucket = 'DIS
 - `config/phrase_lists.yaml` — phrase lists for FR-10/11/12; still file-based (not in DB); full phrases only, never single keywords
 - `config/profile.yaml` — **legacy**; superseded by the `profile` row in `pipeline_config`. Kept for reference only.
 - `config/pipeline.yaml` — **legacy**; superseded by the `pipeline` row in `pipeline_config`. Key settings: `max_jobs_per_run`, `max_concurrent_evaluations` (default 5), `stop_on_quota_error`.
-- `config/agent.yaml` — **legacy**; superseded by the `apify` row in `pipeline_config`. `actor_id` is hardcoded as a constant in `src/fetch/apify_client.py` (tightly coupled to field normalization).
+- `config/agent.yaml` — **legacy**; superseded by the `apify` row in `pipeline_config`. `actor_id` is stored in the `apify` config row and read at runtime by `apify_client.py` — not hardcoded.
 
 ## Environment Variables
 

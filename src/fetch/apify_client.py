@@ -7,7 +7,6 @@ load_dotenv()
 
 APIFY_RUN_SYNC_URL = "https://api.apify.com/v2/acts/{actor_id}/run-sync-get-dataset-items"
 MAX_RUNS = 10
-ACTOR_ID = "s3dtSTZSZWFtAVLn5"
 
 
 def load_config() -> dict:
@@ -161,6 +160,10 @@ def fetch_jobs() -> list[dict]:
     if not token:
         raise EnvironmentError("APIFY_TOKEN is not set in environment")
 
+    actor_id = apify_cfg.get("actor_id")
+    if not actor_id:
+        raise RuntimeError("'actor_id' is missing from the apify pipeline_config row")
+
     runs = _resolve_runs(apify_cfg)
     print(f"Fetching jobs across {len(runs)} Apify run(s)…")
 
@@ -169,7 +172,7 @@ def fetch_jobs() -> list[dict]:
     total_skipped = 0
 
     for label, run_input in runs:
-        jobs, skipped = _fetch_single_run(ACTOR_ID, token, run_input, label, seen_links)
+        jobs, skipped = _fetch_single_run(actor_id, token, run_input, label, seen_links)
         all_jobs.extend(jobs)
         total_skipped += skipped
 
