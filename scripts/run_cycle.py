@@ -5,7 +5,6 @@ JHA Pipeline Cycle Runner
 import argparse
 import os
 import sys
-import yaml
 from dotenv import load_dotenv
 
 # Force UTF-8 stdout on Windows to avoid charmap codec errors with Unicode
@@ -15,16 +14,12 @@ if sys.platform == "win32" and hasattr(sys.stdout, "reconfigure"):
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 from src.orchestration.pipeline_orchestrator import run_full_cycle
+from src.config_loader import load_config as _load_db_config
 
 load_dotenv()
 
-CONFIG_PATH = os.path.join(os.path.dirname(__file__), "..", "config", "pipeline.yaml")
-
 def load_config():
-    if not os.path.exists(CONFIG_PATH):
-        raise FileNotFoundError(f"Config file not found at {CONFIG_PATH}")
-    with open(CONFIG_PATH, "r") as f:
-        return yaml.safe_load(f)
+    return _load_db_config("pipeline")
 
 def main():
     parser = argparse.ArgumentParser(description="JHA Pipeline Runner")

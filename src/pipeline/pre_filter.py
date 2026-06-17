@@ -73,11 +73,11 @@ def apply_prefilter(job: dict, profile: dict, phrases: dict) -> dict:
 
 
 def run_prefilter(
-    profile_path: str = "config/profile.yaml",
     phrases_path: str = "config/phrase_lists.yaml",
     reprocess: bool = False,
 ) -> dict:
-    profile = _load_yaml(profile_path)
+    from src.config_loader import load_config
+    profile = load_config("profile")
     phrases = _load_yaml(phrases_path)
     client  = get_supabase_client()
 

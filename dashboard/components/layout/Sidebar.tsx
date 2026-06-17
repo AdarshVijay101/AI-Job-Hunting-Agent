@@ -10,6 +10,7 @@ import {
   FileText,
   TrendingUp,
   Trash2,
+  Settings,
 } from 'lucide-react'
 import { isActiveRoute } from '@/lib/utils/nav'
 import { ThemeToggle } from '@/components/ui/ThemeToggle'
@@ -22,6 +23,7 @@ const NAV_ITEMS = [
   { href: '/resumes',     label: 'Resumes',        icon: FileText      },
   { href: '/analytics',   label: 'Analytics',      icon: TrendingUp    },
   { href: '/cleanup',     label: 'Cleanup',         icon: Trash2        },
+  { href: '/settings',   label: 'Settings',        icon: Settings      },
 ]
 
 export function Sidebar() {

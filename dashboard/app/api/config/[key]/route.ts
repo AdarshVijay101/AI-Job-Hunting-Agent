@@ -1,0 +1,38 @@
+import { NextResponse } from 'next/server'
+import { getSupabaseClient } from '@/lib/supabase/server'
+
+const VALID_KEYS = new Set(['apify', 'pipeline', 'profile'])
+
+export async function GET(_req: Request, { params }: { params: Promise<{ key: string }> }) {
+  const { key } = await params
+  if (!VALID_KEYS.has(key)) return NextResponse.json({ error: 'Unknown config key' }, { status: 400 })
+
+  const sb = getSupabaseClient()
+  const { data, error } = await sb.from('pipeline_config').select('value, updated_at').eq('key', key).single()
+  if (error) return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
+  return NextResponse.json(data)
+}
+
+export async function PATCH(req: Request, { params }: { params: Promise<{ key: string }> }) {
+  const { key } = await params
+  if (!VALID_KEYS.has(key)) return NextResponse.json({ error: 'Unknown config key' }, { status: 400 })
+
+  let body: unknown
+  try {
+    body = await req.json()
+  } catch {
+    return NextResponse.json({ error: 'Invalid JSON' }, { status: 400 })
+  }
+
+  if (typeof body !== 'object' || body === null || Array.isArray(body)) {
+    return NextResponse.json({ error: 'Value must be a JSON object' }, { status: 400 })
+  }
+
+  const sb = getSupabaseClient()
+  const { error } = await sb
+    .from('pipeline_config')
+    .update({ value: body, updated_at: new Date().toISOString() })
+    .eq('key', key)
+  if (error) return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
+  return NextResponse.json({ ok: true })
+}
