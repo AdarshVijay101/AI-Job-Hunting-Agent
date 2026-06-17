@@ -118,7 +118,7 @@ REQUIREMENT FLAGS (boolean true/false):
 - domain_required: Does the JD explicitly require specific domain/industry experience?
 - clearance_required: Does the JD mention any security clearance?
 - explicit_clearance_required: Does the JD require active clearance as a hard requirement?
-- hard_disqualifier: Set true ONLY for: missing active security clearance, US citizenship/ITAR conflicts, work authorization conflicts, missing mandatory license/certification/degree, OR a years-of-experience gap greater than 2 years (e.g. candidate has 3.5 years, JD requires 6+ years → hard gate; candidate has 3.5 years, JD requires 5 years → NOT a hard gate, score penalty only). Location and onsite requirements are NEVER a hard gate — governed entirely by the RELOCATION RULES below, score penalty only. DO NOT set true for missing preferred skills or missing a single framework/tool if transferable skills exist.
+- hard_disqualifier: Set true ONLY for: missing active security clearance, US citizenship/ITAR conflicts, work authorization conflicts, missing mandatory license/certification/degree, OR a years-of-experience gap greater than 1 year (e.g. candidate has 3.5 years, JD requires 6+ years → hard gate; candidate has 3.5 years, JD requires 5 years → hard gate; candidate has 3.5 years, JD requires 4 years → NOT a hard gate, score penalty only). Location and onsite requirements are NEVER a hard gate — governed entirely by the RELOCATION RULES below, score penalty only. DO NOT set true for missing preferred skills or missing a single framework/tool if transferable skills exist.
 - sponsorship_conflict: Does the JD require US citizenship, work authorization, or state "no sponsorship" and the resume indicates potential sponsorship need?
 - itar_conflict: Does the JD involve ITAR/export-controlled work requiring US person status?
 
@@ -149,7 +149,7 @@ SKILL ANALYSIS (arrays of strings):
 - evidence_quotes: Direct quotes from the resume supporting key skill matches (max 5).
 
 REASONING:
-- reasoning: 2-4 sentence analysis of the candidate's fit, strengths, and gaps. For years-of-experience gaps: if the gap is ≤ 2 years, reduce seniority_score and use REQUIRED importance in proof rows — do NOT set hard_disqualifier. If the gap is > 2 years, set hard_disqualifier: true and classify the YoE requirement as HARD_GATE in proof rows. Missing preferred skills should never set hard_disqualifier. Missing one tool/framework should not set hard_disqualifier when transferable skills exist.
+- reasoning: 2-4 sentence analysis of the candidate's fit, strengths, and gaps. For years-of-experience gaps: if the gap is ≤ 1 year, reduce seniority_score and use REQUIRED importance in proof rows — do NOT set hard_disqualifier. If the gap is > 1 year, set hard_disqualifier: true and classify the YoE requirement as HARD_GATE in proof rows. Missing preferred skills should never set hard_disqualifier. Missing one tool/framework should not set hard_disqualifier when transferable skills exist.
 - risk_notes: Array of risk factors or concerns (empty array if none).
 - recommended_next_action: One of "Strong Apply", "Apply", "Apply with Caution", "Skip", "Hard Skip".
 - hard_disqualifier_reason: If hard_disqualifier is true, explain why. null if false.
@@ -164,7 +164,7 @@ For every important requirement in the JD, include one object in the requirement
 - requirement_type: The CATEGORY of this requirement. Must be one of: "SKILL", "TOOL", "EXPERIENCE", "RESPONSIBILITY", "DOMAIN", "CLEARANCE", "LOCATION", "AUTHORIZATION", "EDUCATION", "CERTIFICATION", "OTHER". Do NOT use importance values (like PREFERRED, REQUIRED) here.
 - requirement_importance: The PRIORITY/IMPORTANCE level. Must be one of: "HARD_GATE", "REQUIRED", "RESPONSIBILITY", "PREFERRED". Do NOT use type values (like SKILL, TOOL) here.
   **CRITICAL:** If the JD says "plus," "nice to have," "preferred," "bonus," or "desired," it MUST be classified as "PREFERRED". Missing PREFERRED requirements must NEVER trigger a hard_disqualifier.
-  **YoE RULE:** Years-of-experience requirements are "REQUIRED" if the candidate's gap is ≤ 2 years. They are "HARD_GATE" only if the candidate's gap is > 2 years. Never classify YoE as HARD_GATE just because the JD words it strongly — calculate the actual gap first.
+  **YoE RULE:** Years-of-experience requirements are "REQUIRED" if the candidate's gap is ≤ 1 year. They are "HARD_GATE" only if the candidate's gap is > 1 year. Never classify YoE as HARD_GATE just because the JD words it strongly — calculate the actual gap first.
 - requirement_text: The exact or closely paraphrased requirement from the JD.
 - matched: true if the candidate meets this requirement, false otherwise.
 - match_strength: One of "EXACT", "STRONG", "PARTIAL", "WEAK", "NONE".

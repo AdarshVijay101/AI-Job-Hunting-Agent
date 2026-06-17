@@ -230,7 +230,7 @@ The scoring formula is calibrated for **technical IC and architect roles only**.
 
 ### True hard gates (force DISQUALIFIED in all modes)
 
-Active security clearance required, ITAR/citizenship conflicts, work authorization issues, mandatory degrees/licenses, years-of-experience gap > 2 years. Location/onsite requirements are **never** a hard gate — governed by relocation preference rules, score penalty only.
+Active security clearance required, ITAR/citizenship conflicts, work authorization issues, mandatory degrees/licenses, years-of-experience gap > 1 year (e.g. 3.5yr candidate vs 5yr requirement → hard gate; 3.5yr vs 4yr → score penalty only). Location/onsite requirements are **never** a hard gate — governed by relocation preference rules, score penalty only.
 
 ### Source of truth file
 
