@@ -55,11 +55,13 @@ function JobDetail({
   notesValue,
   notesSaved,
   onNotesChange,
+  onSaveNotes,
 }: {
   job: ApprovedJob
   notesValue: string
   notesSaved: boolean
   onNotesChange: (v: string) => void
+  onSaveNotes: () => void
 }) {
   return (
     <div className="space-y-5">
@@ -156,7 +158,16 @@ function JobDetail({
       <div>
         <div className="mb-1 flex items-center justify-between">
           <p className="text-xs font-medium uppercase tracking-wider text-zinc-500">Notes</p>
-          {notesSaved && <span className="text-xs text-green-500 dark:text-green-400">Saved</span>}
+          <div className="flex items-center gap-2">
+            {notesSaved && <span className="text-xs text-green-500 dark:text-green-400">Saved</span>}
+            <button
+              onClick={onSaveNotes}
+              disabled={notesValue === (job.notes ?? '')}
+              className="h-5 rounded bg-indigo-600 px-2 text-xs font-medium text-white hover:bg-indigo-500 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+            >
+              Save
+            </button>
+          </div>
         </div>
         <textarea
           value={notesValue}
@@ -218,12 +229,11 @@ export function ApprovedTable({
   const [sortDir, setSortDir]         = useState<SortDir>(initialDir)
   const [selected, setSelected]       = useState<ApprovedJob | null>(null)
   const [proofEvalId, setProofEvalId] = useState<string | null>(null)
-  const [stageMap, setStageMap]       = useState<Record<string, string>>({})
-  const [notesValue, setNotesValue]   = useState<string>('')
-  const [notesSaved, setNotesSaved]   = useState(false)
-  const debounceRef     = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const notesDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const savedTimerRef   = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const [stageMap, setStageMap]     = useState<Record<string, string>>({})
+  const [notesValue, setNotesValue] = useState<string>('')
+  const [notesSaved, setNotesSaved] = useState(false)
+  const debounceRef   = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const savedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   useEffect(() => {
     if (selected) setNotesValue(selected.notes ?? '')
@@ -309,26 +319,28 @@ export function ApprovedTable({
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ application_stage: newStage }),
     })
-    if (!res.ok) setStageMap(m => ({ ...m, [jobId]: prev }))
+    if (!res.ok) {
+      setStageMap(m => ({ ...m, [jobId]: prev }))
+    } else {
+      setStageMap(m => { const n = { ...m }; delete n[jobId]; return n })
+      router.refresh()
+    }
   }
 
-  function handleNotesChange(value: string) {
-    setNotesValue(value)
-    setNotesSaved(false)
-    if (notesDebounceRef.current) clearTimeout(notesDebounceRef.current)
-    notesDebounceRef.current = setTimeout(async () => {
-      if (!selected) return
-      const res = await fetch(`/api/jobs/${selected.job_id}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ notes: value }),
-      })
-      if (res.ok) {
-        setNotesSaved(true)
-        if (savedTimerRef.current) clearTimeout(savedTimerRef.current)
-        savedTimerRef.current = setTimeout(() => setNotesSaved(false), 2000)
-      }
-    }, 300)
+  async function handleSaveNotes() {
+    if (!selected) return
+    const res = await fetch(`/api/jobs/${selected.job_id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ notes: notesValue }),
+    })
+    if (res.ok) {
+      setSelected(prev => prev ? { ...prev, notes: notesValue } : null)
+      setNotesSaved(true)
+      if (savedTimerRef.current) clearTimeout(savedTimerRef.current)
+      savedTimerRef.current = setTimeout(() => setNotesSaved(false), 2000)
+      router.refresh()
+    }
   }
 
   useEffect(() => { setSearchText(filters.search ?? '') }, [filters.search])
@@ -489,7 +501,8 @@ export function ApprovedTable({
               job={selected}
               notesValue={notesValue}
               notesSaved={notesSaved}
-              onNotesChange={handleNotesChange}
+              onNotesChange={setNotesValue}
+              onSaveNotes={handleSaveNotes}
             />
             {selected.evaluation_id && (
               <div className="mt-4 border-t border-gray-200 dark:border-zinc-800 pt-4">

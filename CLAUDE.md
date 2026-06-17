@@ -83,7 +83,7 @@ cd dashboard && npx vitest run
 
 **Team 1 owns:** `jobs`, `resume_versions`, `v_pending_jobs`
 **Team 2 owns:** `job_evaluations`, `ats_requirement_matches`, `pipeline_runs`, `v_ranked_jobs`, `v_ats_match_proof`, `v_ats_evaluation_summary`
-**Dashboard:** read-only; only writes `jobs.is_bookmarked` and `jobs.notes`
+**Dashboard:** read-only; only writes `jobs.is_bookmarked`, `jobs.notes`, and `jobs.application_stage`
 
 ## Repository Structure
 
