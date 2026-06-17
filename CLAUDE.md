@@ -93,8 +93,9 @@ job-hunt-agent/
 │   ├── db.py                            # shared Supabase client
 │   ├── contracts/
 │   │   └── job_evaluation_contract.py   # Pydantic LLM schema + Python scoring engine (source of truth)
+│   ├── config_loader.py                 # reads apify/pipeline/profile config from pipeline_config DB table
 │   ├── fetch/
-│   │   └── apify_client.py              # Apify REST fetch + field normalization
+│   │   └── apify_client.py              # Apify REST fetch + field normalization; token never appears in error messages
 │   ├── orchestration/
 │   │   └── pipeline_orchestrator.py     # central conductor — full lifecycle in-memory
 │   └── pipeline/
@@ -104,9 +105,9 @@ job-hunt-agent/
 │       ├── inserter.py                  # bulk insert into jobs table
 │       └── pre_filter.py               # FR-10/11/12 phrase matching rules
 ├── config/
-│   ├── agent.yaml                       # Apify actor config + run_input
-│   ├── profile.yaml                     # user eligibility flags (controls pre-filter rules)
-│   └── phrase_lists.yaml               # curated phrase lists for FR-10/11/12
+│   ├── agent.yaml                       # Apify actor config + run_input (actor_id is a constant in apify_client.py)
+│   ├── profile.yaml                     # legacy — eligibility flags now live in pipeline_config DB table (key='profile')
+│   └── phrase_lists.yaml               # curated phrase lists for FR-10/11/12 (still file-based)
 ├── scripts/
 │   ├── run_pipeline.py                  # fetch → dedup → insert → prefilter
 │   ├── run_cycle.py                     # full pipeline entry point (fetch + evaluate + export)
@@ -145,7 +146,9 @@ job-hunt-agent/
 │   ├── rename_views.sql                     # rename openclaw_* views/tables to pipeline_runs, v_pending_jobs, v_ranked_jobs, v_all_evaluated_jobs
 │   ├── add_application_stage.sql            # application_stage column on jobs (7 values: saved/applied/interviewing/offered/rejected/withdrawn/not_applied)
 │   ├── update_ranked_jobs_view.sql          # add application_stage to v_ranked_jobs
-│   └── update_ats_summary_view.sql          # add application_stage + notes to v_ats_evaluation_summary
+│   ├── update_ats_summary_view.sql          # add application_stage + notes to v_ats_evaluation_summary
+│   ├── add_pipeline_config.sql              # pipeline_config table (key/value JSONB); seeds apify, pipeline, profile rows
+│   └── add_analytics_rpcs.sql              # 9 aggregate SQL functions for the Analytics page (no raw rows fetched)
 ├── docs/
 │   └── bhargav_handoff/                 # 12 Team 2 handoff docs (architecture, schema, runbook, etc.)
 ├── dashboard/                           # Next.js dashboard (see dashboard/README.md)
@@ -154,7 +157,7 @@ job-hunt-agent/
 └── CLAUDE.md
 ```
 
-**Migration order:** `schema_preprocessing.sql` → `schema_dedup_helpers.sql` → `schema_openclaw_processing.sql` → `add_ats_requirement_matches.sql` → `add_ats_match_proof_view.sql` → `add_ats_dashboard_summary_view.sql` → `add_work_authorization.sql` → `add_relocation_notes.sql` → `update_pending_jobs_view_priority.sql` → `add_resume_structured_fields.sql` → `add_all_evaluated_jobs_view.sql` → `rename_views.sql` → `add_application_stage.sql` → `update_ranked_jobs_view.sql` → `update_ats_summary_view.sql`
+**Migration order:** `schema_preprocessing.sql` → `schema_dedup_helpers.sql` → `schema_openclaw_processing.sql` → `add_ats_requirement_matches.sql` → `add_ats_match_proof_view.sql` → `add_ats_dashboard_summary_view.sql` → `add_work_authorization.sql` → `add_relocation_notes.sql` → `update_pending_jobs_view_priority.sql` → `add_resume_structured_fields.sql` → `add_all_evaluated_jobs_view.sql` → `rename_views.sql` → `add_application_stage.sql` → `update_ranked_jobs_view.sql` → `update_ats_summary_view.sql` → `add_pipeline_config.sql` → `add_analytics_rpcs.sql`
 
 ## Database Schema
 
@@ -258,10 +261,11 @@ After pre-filter: `discard` → `agent_status = 'skipped'`, `final_bucket = 'DIS
 
 ## Configuration Files
 
-- `config/profile.yaml` — eligibility flags; controls pre-filter rule activation
-- `config/agent.yaml` — Apify actor ID + run_input parameters
-- `config/phrase_lists.yaml` — phrase lists for FR-10/11/12; full phrases only, never single keywords
-- `config/pipeline.yaml` — pipeline config; key LLM settings: `max_jobs_per_run`, `max_concurrent_evaluations` (default 5), `stop_on_quota_error`
+- **`pipeline_config` DB table** — primary config store; three rows keyed `apify`, `pipeline`, `profile`. Both the Python pipeline (`src/config_loader.py`) and the dashboard Settings page read from and write to this table.
+- `config/phrase_lists.yaml` — phrase lists for FR-10/11/12; still file-based (not in DB); full phrases only, never single keywords
+- `config/profile.yaml` — **legacy**; superseded by the `profile` row in `pipeline_config`. Kept for reference only.
+- `config/pipeline.yaml` — **legacy**; superseded by the `pipeline` row in `pipeline_config`. Key settings: `max_jobs_per_run`, `max_concurrent_evaluations` (default 5), `stop_on_quota_error`.
+- `config/agent.yaml` — **legacy**; superseded by the `apify` row in `pipeline_config`. `actor_id` is hardcoded as a constant in `src/fetch/apify_client.py` (tightly coupled to field normalization).
 
 ## Environment Variables
 

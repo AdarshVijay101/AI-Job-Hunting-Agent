@@ -6,7 +6,7 @@ Phase 2:
 2. **Application Tracker & Retention Pruning (Improvement #14):** ✅ Done — `application_stage` column (7 values: saved/applied/interviewing/offered/rejected/withdrawn/not_applied, default `saved`) on `jobs`. Inline editable stage dropdown in Approved Jobs table rows + stage filter in toolbar (stage change calls `router.refresh()` so filtered rows disappear immediately and counts stay accurate). Editable notes textarea in JobDetail slide panel with explicit Save button (on success updates `selected` in place and calls `router.refresh()` so notes persist across close/reopen without a full page reload). Read-only stage badge in All Jobs and ATS Summary tables. Notes displayed read-only in ProofDrawer. Single `PATCH /api/jobs/[id]` route. Terminal cleanup rule on Cleanup page prunes rejected/withdrawn/not_applied jobs older than N days (default 30).
 3. **API Error Sanitization (Improvement #16):** Mask raw PostgreSQL errors in Next.js API routes to prevent schema information leakage.
 4. **Prompt Caching (Improvement #1):** Add `cache_control` headers to the LLM client to reduce token costs per run.
-5. **Configuration UI (Improvement #19):** Build a Settings page in the dashboard to decouple job search configurations from the OpenClaw agent.
+5. **Configuration UI (Improvement #19):** ✅ Done — `pipeline_config` Supabase table (keys: `apify`, `pipeline`, `profile`, each a JSONB blob). `src/config_loader.py` reads from DB at runtime; legacy YAML files superseded. Settings page (`/settings`) has three collapsible section cards with Save buttons calling `PATCH /api/config/[key]`. `phrase_lists.yaml` remains file-based; `actor_id` is a constant in `apify_client.py`.
 
 
 

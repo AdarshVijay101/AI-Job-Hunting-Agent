@@ -274,24 +274,15 @@ This is acceptable for a single-user personal deployment on a private network, b
 
 ---
 
-### 19. Job Search Configuration UI
+### 19. Job Search Configuration UI ✅ Done
 
 **What:** Search terms (`titleSearch`), excluded titles (`titleExclusionSearch`), and target locations (`locationSearch`) are currently configurable only through the OpenClaw agent's `~apify-titles`, `~apify-exclude-titles`, and `~apify-locations` commands — which require the user to understand the agent interface. For a product, these should be configurable in the dashboard itself.
 
-**What this involves:**
-- A new **Settings** page in the dashboard sidebar
-- Three editable list inputs (add/remove items) for title search terms, excluded titles, and locations
-- An API route (`/api/settings/search`) that writes changes to `config/agent.yaml`
-
-**Security note:** Writing to the filesystem from a web API route is safe for a single-user local deployment, but in a hosted product this config must move to the database (per-user config row) rather than a flat file.
-
-**Related config not in the dashboard:**
-- `fit_threshold` (minimum ATS score to consider qualified) — currently in `config/openclaw.yaml`, only changeable via agent
-- `max_jobs_per_run` — same
-
 **Impact:** Medium — significantly improves usability for non-technical users who don't have access to the OpenClaw agent interface.
 
-**Effort:** Medium — new page + API route + file write logic. Reads are simple (parse YAML); writes require regex-safe YAML manipulation.
+**Effort:** Medium — new page + API route + DB writes.
+
+**Implementation:** Config moved entirely off the filesystem into a `pipeline_config` Supabase table (three rows keyed `apify`, `pipeline`, `profile`, each holding a JSONB blob). Both the Python pipeline (`src/config_loader.py`) and the Next.js dashboard read from and write to this table. The Settings page (`/settings`) has three collapsible `SectionCard` components — Apify (search terms, excluded titles, locations, extra run inputs), Pipeline (LLM settings, job limits, concurrency), and Profile (eligibility flags). Each section has its own Save button that calls `PATCH /api/config/[key]` and triggers `router.refresh()`. `actor_id` is kept as a constant in `apify_client.py` since it is coupled to field normalization. `phrase_lists.yaml` remains file-based. Legacy `config/agent.yaml`, `config/pipeline.yaml`, and `config/profile.yaml` are superseded but kept for reference.
 
 ---
 
@@ -362,4 +353,4 @@ Optionally: add a CSV export retention policy that auto-deletes `outputs/opencla
 | 16 | API error response sanitization | Medium | Low | Product / Security | Pending |
 | 17 | HTTPS / TLS enforcement | Critical | Low (infra) | Product / Security | Pending |
 | 18 | Multi-resume / multi-profile support | High | High | Product | Pending |
-| 19 | Job search configuration UI | Medium | Medium | Product / UX | Pending |
+| 19 | Job search configuration UI | Medium | Medium | Product / UX | ✅ Done |
