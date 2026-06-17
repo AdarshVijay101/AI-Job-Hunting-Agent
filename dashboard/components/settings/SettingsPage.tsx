@@ -2,7 +2,7 @@
 
 import { useState, useRef } from 'react'
 import { useRouter } from 'next/navigation'
-import { Plus, X } from 'lucide-react'
+import { Plus, X, ChevronDown, ChevronUp } from 'lucide-react'
 
 // ─── Types ──────────────────────────────────────────────────────────────────
 
@@ -17,21 +17,29 @@ interface Props {
 const inputCls = 'h-8 w-full rounded border border-gray-300 bg-white px-2 text-xs text-zinc-700 focus:outline-none focus:ring-1 focus:ring-indigo-500 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200'
 const labelCls = 'block mb-1 text-xs font-medium text-zinc-600 dark:text-zinc-400'
 
-function SectionCard({ title, children, onSave, saving, saved, error }: {
+function SectionCard({ title, children, onSave, saving, saved, error, defaultOpen = true }: {
   title: string
   children: React.ReactNode
   onSave: () => void
   saving: boolean
   saved: boolean
   error: string | null
+  defaultOpen?: boolean
 }) {
+  const [open, setOpen] = useState(defaultOpen)
   return (
-    <div className="rounded-lg border border-gray-200 dark:border-zinc-800 bg-white dark:bg-zinc-900/50 p-5 space-y-4">
-      <div className="flex items-center justify-between">
-        <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">{title}</h2>
+    <div className="rounded-lg border border-gray-200 dark:border-zinc-800 bg-white dark:bg-zinc-900/50">
+      <div
+        className="flex items-center justify-between px-5 py-4 cursor-pointer select-none"
+        onClick={() => setOpen(o => !o)}
+      >
         <div className="flex items-center gap-2">
-          {saved  && <span className="text-xs text-green-500">Saved</span>}
-          {error  && <span className="text-xs text-red-500">{error}</span>}
+          {open ? <ChevronUp size={14} className="text-zinc-400" /> : <ChevronDown size={14} className="text-zinc-400" />}
+          <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">{title}</h2>
+        </div>
+        <div className="flex items-center gap-2" onClick={e => e.stopPropagation()}>
+          {saved && <span className="text-xs text-green-500">Saved</span>}
+          {error && <span className="text-xs text-red-500">{error}</span>}
           <button
             onClick={onSave}
             disabled={saving}
@@ -41,7 +49,7 @@ function SectionCard({ title, children, onSave, saving, saved, error }: {
           </button>
         </div>
       </div>
-      {children}
+      {open && <div className="px-5 pb-5 space-y-4 border-t border-gray-100 dark:border-zinc-800 pt-4">{children}</div>}
     </div>
   )
 }

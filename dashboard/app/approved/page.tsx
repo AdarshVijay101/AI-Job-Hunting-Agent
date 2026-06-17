@@ -21,9 +21,9 @@ async function fetchApprovedPage(searchParams: SearchParams): Promise<{ jobs: Ap
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   function applyFilters(q: any): any {
     const { search, source, decision, stage, evaluatedFrom, evaluatedTo, postedFrom, postedTo } = filters
+    q = q.in('decision', decision ? [decision] : ['QUALIFIED', 'AMBIGUOUS'])
     if (search)        q = q.or(`company_name.ilike.%${search}%,job_title.ilike.%${search}%`)
     if (source)        q = q.eq('source', source)
-    if (decision)      q = q.eq('decision', decision)
     if (stage)         q = q.eq('application_stage', stage)
     if (evaluatedFrom) q = q.gte('evaluated_at', evaluatedFrom)
     if (evaluatedTo)   q = q.lte('evaluated_at', evaluatedTo + 'T23:59:59')
@@ -33,13 +33,9 @@ async function fetchApprovedPage(searchParams: SearchParams): Promise<{ jobs: Ap
   }
 
   const [countResult, dataResult, sourcesResult] = await Promise.all([
-    applyFilters(
-      sb.from('v_ranked_jobs').select('*', { count: 'exact', head: true })
-    ),
-    applyFilters(
-      sb.from('v_ranked_jobs').select('*')
-    ).order(effectiveSort, { ascending: dir === 'asc' }).range(from, to),
-    sb.from('v_ranked_jobs').select('source').not('source', 'is', null),
+    applyFilters(sb.from('v_ranked_jobs').select('*', { count: 'exact', head: true })),
+    applyFilters(sb.from('v_ranked_jobs').select('*')).order(effectiveSort, { ascending: dir === 'asc' }).range(from, to),
+    applyFilters(sb.from('v_ranked_jobs').select('source').not('source', 'is', null)),
   ])
 
   if (countResult.error) throw new Error(countResult.error.message)

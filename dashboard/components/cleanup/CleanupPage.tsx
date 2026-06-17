@@ -1,7 +1,7 @@
 'use client'
 
 import { useState, useEffect, useCallback } from 'react'
-import { Trash2, RefreshCw, AlertTriangle } from 'lucide-react'
+import { Trash2, RefreshCw, AlertTriangle, Info } from 'lucide-react'
 
 type Rule = 'pending' | 'disqualified' | 'skipped' | 'error' | 'terminal'
 
@@ -125,7 +125,7 @@ export function CleanupPage() {
   }
 
   return (
-    <div className="max-w-2xl space-y-4">
+    <div className="max-w-3xl space-y-4">
       {/* Safety notice */}
       <div className="flex items-start gap-3 rounded-lg border border-amber-200 dark:border-amber-800/60 bg-amber-50 dark:bg-amber-950/30 px-4 py-3 text-xs text-amber-700 dark:text-amber-400">
         <AlertTriangle size={14} className="shrink-0 mt-0.5" />
@@ -142,7 +142,8 @@ export function CleanupPage() {
         <p className="text-xs text-red-600 dark:text-red-400">{deleteError}</p>
       )}
 
-      {/* Rule cards */}
+      {/* Rule cards — 2 per row */}
+      <div className="grid grid-cols-2 gap-4">
       {RULES.map(({ rule, label, description, defaultDays: _ }) => {
         const count  = counts[rule]
         const result = results[rule]
@@ -152,77 +153,83 @@ export function CleanupPage() {
         return (
           <div
             key={rule}
-            className="rounded-lg border border-gray-200 dark:border-zinc-800 bg-white dark:bg-zinc-900/50 p-4"
+            className="rounded-lg border border-gray-200 dark:border-zinc-800 bg-white dark:bg-zinc-900/50 p-4 flex flex-col gap-3"
           >
-            <div className="flex items-start justify-between gap-4">
-              {/* Left: label + description */}
-              <div className="min-w-0">
-                <p className="text-sm font-medium text-zinc-900 dark:text-zinc-100">{label}</p>
-                <p className="mt-0.5 text-xs text-zinc-500">{description}</p>
-              </div>
-
-              {/* Right: interval + count + button */}
-              <div className="flex shrink-0 items-center gap-3">
-                {/* Days input */}
-                <div className="flex items-center gap-1.5 text-xs text-zinc-500">
-                  <span>Older than</span>
-                  <input
-                    type="number"
-                    min={1}
-                    value={days[rule]}
-                    onChange={e => handleDaysChange(rule, e.target.value)}
-                    onBlur={() => handleDaysBlur(rule)}
-                    className="w-14 h-7 rounded border border-gray-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 px-2 text-xs text-zinc-700 dark:text-zinc-200 text-center focus:outline-none focus:ring-1 focus:ring-indigo-500"
-                  />
-                  <span>days</span>
+            {/* Row 1: label + info icon */}
+            <div className="flex items-center gap-1.5">
+              <p className="text-sm font-medium text-zinc-900 dark:text-zinc-100">{label}</p>
+              <div className="relative group shrink-0">
+                <Info size={12} className="text-zinc-400 dark:text-zinc-600 cursor-default" />
+                <div className="pointer-events-none absolute left-0 bottom-full mb-1.5 w-52 rounded bg-zinc-800 dark:bg-zinc-700 px-2.5 py-1.5 text-xs text-zinc-200 opacity-0 group-hover:opacity-100 transition-opacity z-10 shadow-lg">
+                  {description}
                 </div>
-
-                {/* Preview count */}
-                <span className={`text-xs tabular-nums w-20 text-right ${count === null ? 'text-zinc-400 dark:text-zinc-600' : count === 0 ? 'text-zinc-400 dark:text-zinc-500' : 'text-zinc-700 dark:text-zinc-300 font-medium'}`}>
-                  {loading || count === null ? '—' : plural(count, 'row')}
-                </span>
-
-                {/* Delete / Confirm buttons */}
-                {!isConfirming ? (
-                  <button
-                    onClick={() => { setConfirm(rule); setDeleteError(null) }}
-                    disabled={isDeleting || count === 0 || count === null || loading}
-                    className="flex items-center gap-1.5 h-7 rounded border border-red-200 dark:border-red-800/60 bg-white dark:bg-zinc-900 px-2.5 text-xs text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
-                  >
-                    {isDeleting
-                      ? <RefreshCw size={11} className="animate-spin" />
-                      : <Trash2 size={11} />
-                    }
-                    {isDeleting ? 'Deleting…' : 'Delete'}
-                  </button>
-                ) : (
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      onClick={() => handleDelete(rule)}
-                      className="h-7 rounded bg-red-600 px-2.5 text-xs font-medium text-white hover:bg-red-500 transition-colors"
-                    >
-                      Confirm
-                    </button>
-                    <button
-                      onClick={() => setConfirm(null)}
-                      className="h-7 rounded border border-gray-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 px-2.5 text-xs text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 transition-colors"
-                    >
-                      Cancel
-                    </button>
-                  </div>
-                )}
               </div>
+            </div>
+
+            {/* Row 2: interval + count + button */}
+            <div className="flex items-center gap-2">
+              {/* Days input */}
+              <div className="flex items-center gap-1.5 text-xs text-zinc-500">
+                <span>Older than</span>
+                <input
+                  type="number"
+                  min={1}
+                  value={days[rule]}
+                  onChange={e => handleDaysChange(rule, e.target.value)}
+                  onBlur={() => handleDaysBlur(rule)}
+                  className="w-12 h-7 rounded border border-gray-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 px-2 text-xs text-zinc-700 dark:text-zinc-200 text-center focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                />
+                <span>days</span>
+              </div>
+
+              <div className="flex-1" />
+
+              {/* Preview count */}
+              <span className={`text-xs tabular-nums ${count === null ? 'text-zinc-400 dark:text-zinc-600' : count === 0 ? 'text-zinc-400 dark:text-zinc-500' : 'text-zinc-700 dark:text-zinc-300 font-medium'}`}>
+                {loading || count === null ? '—' : plural(count, 'row')}
+              </span>
+
+              {/* Delete / Confirm buttons */}
+              {!isConfirming ? (
+                <button
+                  onClick={() => { setConfirm(rule); setDeleteError(null) }}
+                  disabled={isDeleting || count === 0 || count === null || loading}
+                  className="flex items-center gap-1.5 h-7 rounded border border-red-200 dark:border-red-800/60 bg-white dark:bg-zinc-900 px-2.5 text-xs text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
+                >
+                  {isDeleting
+                    ? <RefreshCw size={11} className="animate-spin" />
+                    : <Trash2 size={11} />
+                  }
+                  {isDeleting ? 'Deleting…' : 'Delete'}
+                </button>
+              ) : (
+                <div className="flex items-center gap-1.5">
+                  <button
+                    onClick={() => handleDelete(rule)}
+                    className="h-7 rounded bg-red-600 px-2.5 text-xs font-medium text-white hover:bg-red-500 transition-colors"
+                  >
+                    Confirm
+                  </button>
+                  <button
+                    onClick={() => setConfirm(null)}
+                    className="h-7 rounded border border-gray-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 px-2.5 text-xs text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 transition-colors"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              )}
             </div>
 
             {/* Success feedback */}
             {result && (
-              <p className="mt-2 text-xs text-green-600 dark:text-green-400">
+              <p className="text-xs text-green-600 dark:text-green-400">
                 Deleted {plural(result.deleted, 'row')} at {result.at}.
               </p>
             )}
           </div>
         )
       })}
+      </div>
 
       {/* Refresh preview button */}
       <div className="flex justify-end">
