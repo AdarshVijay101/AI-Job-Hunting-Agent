@@ -17,12 +17,6 @@ interface Props {
 function ResumeDetail({ r }: { r: ResumeVersion }) {
   const fields: { label: string; value: string | null }[] = [
     { label: 'Label',       value: r.resume_name },
-    { label: 'First Name',  value: r.first_name },
-    { label: 'Last Name',   value: r.last_name },
-    { label: 'Email',       value: r.email },
-    { label: 'Phone',       value: r.phone },
-    { label: 'LinkedIn',    value: r.linkedin_url },
-    { label: 'GitHub',      value: r.github_url },
     { label: 'Target Role',  value: r.target_role },
     { label: 'Location',     value: r.current_location },
     { label: 'Relocation',   value: r.relocation_preference ? (RELOCATION_OPTIONS.find(o => o.value === r.relocation_preference)?.label ?? r.relocation_preference) : null },
@@ -204,11 +198,6 @@ export function ResumeManager({ initialResumes }: Props) {
                   <div className="mt-1 flex flex-wrap gap-x-4 gap-y-0.5 pl-5">
                     {r.target_role && (
                       <p className="text-xs text-zinc-500 dark:text-zinc-400">{r.target_role}</p>
-                    )}
-                    {(r.first_name || r.last_name) && (
-                      <p className="text-xs text-zinc-500">
-                        {[r.first_name, r.last_name].filter(Boolean).join(' ')}
-                      </p>
                     )}
                     <p className="text-xs text-zinc-400 dark:text-zinc-600">{formatDate(r.created_at)}</p>
                   </div>

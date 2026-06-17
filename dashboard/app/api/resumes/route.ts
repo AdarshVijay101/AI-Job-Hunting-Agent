@@ -13,12 +13,6 @@ export async function POST(req: Request) {
 
   const { data, error } = await sb.from('resume_versions').insert({
     resume_name:           fields.resume_name           || null,
-    first_name:            fields.first_name            || null,
-    last_name:             fields.last_name             || null,
-    phone:                 fields.phone                 || null,
-    email:                 fields.email                 || null,
-    linkedin_url:          fields.linkedin_url          || null,
-    github_url:            fields.github_url            || null,
     target_role:           fields.target_role           || null,
     experience:            fields.experience            || null,
     current_location:      fields.current_location      || null,
