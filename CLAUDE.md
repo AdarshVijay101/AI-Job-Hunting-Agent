@@ -20,7 +20,7 @@ Run any script from the repo root with the venv active. The `.env` file is loade
 
 - **Collection pipeline:** fetch → dedup → preprocess → pre-filter. `v_pending_jobs` is live.
 - **ATS evaluation engine:** deterministic Python scoring, granular proof layer, and pluggable LLM provider. Three Supabase views serve the dashboard.
-- **Dashboard:** Next.js read-only frontend in `dashboard/`. Dockerized for deployment.
+- **Dashboard:** Next.js frontend in `dashboard/`. Auth-gated (Supabase email/password via `@supabase/ssr` middleware). Reads job data from Supabase views; writes only `jobs.application_stage`, `jobs.notes`, `jobs.is_bookmarked`. Dockerized for deployment with nginx TLS proxy.
 
 ## What This Is
 
@@ -149,7 +149,8 @@ job-hunt-agent/
 │   ├── update_ats_summary_view.sql          # add application_stage + notes to v_ats_evaluation_summary
 │   ├── add_pipeline_config.sql              # pipeline_config table (key/value JSONB); seeds apify, pipeline, profile rows
 │   ├── add_analytics_rpcs.sql              # 9 aggregate SQL functions for the Analytics page (no raw rows fetched)
-│   └── drop_resume_pii_columns.sql         # drops first_name, last_name, phone, email, linkedin_url, github_url from resume_versions
+│   ├── drop_resume_pii_columns.sql         # drops first_name, last_name, phone, email, linkedin_url, github_url from resume_versions
+│   └── add_is_latest_unique_index.sql      # partial unique index on job_evaluations(job_id) WHERE is_latest=true
 ├── docs/
 │   └── bhargav_handoff/                 # 12 Team 2 handoff docs (architecture, schema, runbook, etc.)
 ├── dashboard/                           # Next.js dashboard (see dashboard/README.md)
@@ -158,7 +159,7 @@ job-hunt-agent/
 └── CLAUDE.md
 ```
 
-**Migration order:** `schema_preprocessing.sql` → `schema_dedup_helpers.sql` → `schema_openclaw_processing.sql` → `add_ats_requirement_matches.sql` → `add_ats_match_proof_view.sql` → `add_ats_dashboard_summary_view.sql` → `add_work_authorization.sql` → `add_relocation_notes.sql` → `update_pending_jobs_view_priority.sql` → `add_resume_structured_fields.sql` → `add_all_evaluated_jobs_view.sql` → `rename_views.sql` → `add_application_stage.sql` → `update_ranked_jobs_view.sql` → `update_ats_summary_view.sql` → `add_pipeline_config.sql` → `add_analytics_rpcs.sql` → `drop_resume_pii_columns.sql`
+**Migration order:** `schema_preprocessing.sql` → `schema_dedup_helpers.sql` → `schema_openclaw_processing.sql` → `add_ats_requirement_matches.sql` → `add_ats_match_proof_view.sql` → `add_ats_dashboard_summary_view.sql` → `add_work_authorization.sql` → `add_relocation_notes.sql` → `update_pending_jobs_view_priority.sql` → `add_resume_structured_fields.sql` → `add_all_evaluated_jobs_view.sql` → `rename_views.sql` → `add_application_stage.sql` → `update_ranked_jobs_view.sql` → `update_ats_summary_view.sql` → `add_pipeline_config.sql` → `add_analytics_rpcs.sql` → `drop_resume_pii_columns.sql` → `add_is_latest_unique_index.sql`
 
 ## Database Schema
 

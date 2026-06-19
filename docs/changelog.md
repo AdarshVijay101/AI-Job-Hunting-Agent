@@ -151,6 +151,41 @@ A second issue: the LLM occasionally sets `matched = "PARTIAL"` (a match_strengt
 
 ---
 
+## 18. Security Headers, HSTS & TLS Proxy
+
+**The Feature:** Hardened the dashboard transport and response layer against common web vulnerabilities.
+
+**next.config.ts headers (applied to every response):**
+- `Strict-Transport-Security: max-age=31536000; includeSubDomains`
+- `X-Frame-Options: DENY` — blocks clickjacking
+- `X-Content-Type-Options: nosniff`
+- `Referrer-Policy: strict-origin-when-cross-origin`
+- `Permissions-Policy: camera=(), microphone=(), geolocation=()`
+- `Content-Security-Policy` — `default-src 'self'`; `'unsafe-eval'` added to `script-src` in development only (webpack HMR requires it; production CSP is strict)
+
+**nginx TLS proxy:** `docker-compose.yml` has an nginx service under `profiles: ["prod"]` so it only starts in production (`--profile prod`). It handles HTTP→HTTPS redirect and TLS termination, proxying plaintext to the Next.js container. `npm run dev` is unaffected.
+
+**DB fix:** Added a partial unique index `job_evaluations_one_latest_per_job ON job_evaluations (job_id) WHERE is_latest = true` to enforce the is_latest invariant at the database level. Migration: `add_is_latest_unique_index.sql`.
+
+---
+
+## 19. Auth Middleware & Login Flow
+
+**The Feature:** Locked the dashboard behind Supabase email/password authentication. All pages and API routes now require a valid session.
+
+**Files added:**
+- `dashboard/middleware.ts` — `@supabase/ssr` server client; calls `getUser()` (re-verifies with Supabase, not just the local cookie). Unauthenticated requests to pages → redirect to `/login`; unauthenticated API requests → `401 Unauthorized`. Sets `x-pathname` header on every response so the root layout can hide the Sidebar on `/login` and `/auth/*` without client-side navigation hooks.
+- `dashboard/app/login/page.tsx` — Zod-validated email/password form. Uses `window.location.href` after success (full reload) so the fresh session cookie is picked up by middleware on the next request.
+- `dashboard/app/api/auth/logout/route.ts` — POST route calling `supabase.auth.signOut()`.
+- `dashboard/app/api/auth/callback/route.ts` — PKCE code exchange for invite and password-reset email links. `type=recovery` → `/auth/reset-password`; others → `/approved`.
+- `dashboard/app/auth/reset-password/page.tsx` — Password update form (min 8 chars, confirm-match Zod validation).
+- `dashboard/lib/supabase/client.ts` — browser-side `createBrowserClient` wrapper.
+- Sidebar logout button calls `/api/auth/logout` then redirects to `/login`.
+
+**Key decision:** `NEXT_PUBLIC_SUPABASE_ANON_KEY` is intentionally public — it's designed to be. The security boundary for data access is RLS (Phase 2.2 Week 2), not key secrecy.
+
+---
+
 ## Final Test Status
 * **Python Unit Tests**: 75 passing (`pytest tests/unit/ -v`).
 * **Dashboard Tests**: 212 passing (`cd dashboard && npx vitest run`).
