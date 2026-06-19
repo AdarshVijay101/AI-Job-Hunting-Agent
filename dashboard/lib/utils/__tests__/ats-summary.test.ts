@@ -66,15 +66,15 @@ describe('parseAtsSummaryParams', () => {
 
   it('passes filter strings through unchanged', () => {
     const r = parseAtsSummaryParams({
-      search:   'engineer',
-      decision: 'QUALIFIED',
-      from:     '2026-01-01',
-      to:       '2026-06-01',
+      search:    'engineer',
+      decision:  'QUALIFIED',
+      eval_from: '2026-01-01',
+      eval_to:   '2026-06-01',
     })
     expect(r.filters.search).toBe('engineer')
     expect(r.filters.decision).toBe('QUALIFIED')
-    expect(r.filters.dateFrom).toBe('2026-01-01')
-    expect(r.filters.dateTo).toBe('2026-06-01')
+    expect(r.filters.evalFrom).toBe('2026-01-01')
+    expect(r.filters.evalTo).toBe('2026-06-01')
   })
 
   it('omits undefined filters from the filters object', () => {

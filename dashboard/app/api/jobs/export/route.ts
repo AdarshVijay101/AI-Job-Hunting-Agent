@@ -17,12 +17,13 @@ export async function GET(request: NextRequest) {
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   function applyFilters(q: any): any {
-    const { company, source, prefilterDecision, agentStatus, finalBucket, postedFrom, postedTo, addedFrom, addedTo } = filters
-    if (company)           q = q.or(`company_name.ilike.%${company}%,job_title.ilike.%${company}%`)
+    const { search, source, prefilterDecision, agentStatus, finalBucket, stage, postedFrom, postedTo, addedFrom, addedTo } = filters
+    if (search)            q = q.or(`company_name.ilike.%${search}%,job_title.ilike.%${search}%`)
     if (source)            q = q.eq('source', source)
     if (prefilterDecision) q = q.eq('prefilter_decision', prefilterDecision)
     if (agentStatus)       q = q.eq('agent_status', agentStatus)
     if (finalBucket)       q = q.eq('final_bucket', finalBucket)
+    if (stage)             q = q.eq('application_stage', stage)
     if (postedFrom)        q = q.gte('posted_at', postedFrom)
     if (postedTo)          q = q.lte('posted_at', postedTo + 'T23:59:59')
     if (addedFrom)         q = q.gte('date_added', addedFrom)

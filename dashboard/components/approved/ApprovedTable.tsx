@@ -345,7 +345,7 @@ export function ApprovedTable({
 
   useEffect(() => { setSearchText(filters.search ?? '') }, [filters.search])
 
-  const hasFilters = !!(filters.search || filters.source || filters.decision || filters.stage || filters.evaluatedFrom || filters.evaluatedTo || filters.postedFrom || filters.postedTo)
+  const hasFilters = Object.values(filters).some(v => !!v)
 
   const inputCls = 'h-7 rounded border border-gray-300 bg-white px-2 text-xs text-zinc-700 placeholder-zinc-400 focus:outline-none focus:ring-1 focus:ring-indigo-500 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200 dark:placeholder-zinc-600'
 

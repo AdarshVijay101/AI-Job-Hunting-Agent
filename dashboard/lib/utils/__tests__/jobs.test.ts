@@ -68,21 +68,23 @@ describe('parseJobsParams', () => {
 
   it('passes filter strings through unchanged', () => {
     const r = parseJobsParams({
-      company: 'Acme',
+      search: 'Acme',
       source: 'LinkedIn',
       prefilter: 'pass',
       agent: 'evaluated',
       bucket: 'QUALIFIED',
+      stage: 'applied',
       posted_from: '2026-01-01',
       posted_to: '2026-06-01',
       added_from: '2026-02-01',
       added_to: '2026-05-01',
     })
-    expect(r.filters.company).toBe('Acme')
+    expect(r.filters.search).toBe('Acme')
     expect(r.filters.source).toBe('LinkedIn')
     expect(r.filters.prefilterDecision).toBe('pass')
     expect(r.filters.agentStatus).toBe('evaluated')
     expect(r.filters.finalBucket).toBe('QUALIFIED')
+    expect(r.filters.stage).toBe('applied')
     expect(r.filters.postedFrom).toBe('2026-01-01')
     expect(r.filters.postedTo).toBe('2026-06-01')
     expect(r.filters.addedFrom).toBe('2026-02-01')

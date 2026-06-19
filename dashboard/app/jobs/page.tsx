@@ -15,17 +15,18 @@ async function fetchJobsPage(searchParams: SearchParams): Promise<{ jobs: AllJob
   const to   = from + pageSize - 1
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  function applyFilters(q: any): any {
-    const { company, source, prefilterDecision, agentStatus, finalBucket, postedFrom, postedTo, addedFrom, addedTo } = filters
-    if (company)           q = q.or(`company_name.ilike.%${company}%,job_title.ilike.%${company}%`)
-    if (source)            q = q.eq('source', source)
-    if (prefilterDecision) q = q.eq('prefilter_decision', prefilterDecision)
-    if (agentStatus)       q = q.eq('agent_status', agentStatus)
-    if (finalBucket)       q = q.eq('final_bucket', finalBucket)
-    if (postedFrom)        q = q.gte('posted_at', postedFrom)
-    if (postedTo)          q = q.lte('posted_at', postedTo + 'T23:59:59')
-    if (addedFrom)         q = q.gte('date_added', addedFrom)
-    if (addedTo)           q = q.lte('date_added', addedTo + 'T23:59:59')
+  function applyFilters(q: any, { skipSource = false } = {}): any {
+    const { search, source, prefilterDecision, agentStatus, finalBucket, stage, postedFrom, postedTo, addedFrom, addedTo } = filters
+    if (search)              q = q.or(`company_name.ilike.%${search}%,job_title.ilike.%${search}%`)
+    if (source && !skipSource) q = q.eq('source', source)
+    if (prefilterDecision)   q = q.eq('prefilter_decision', prefilterDecision)
+    if (agentStatus)         q = q.eq('agent_status', agentStatus)
+    if (finalBucket)         q = q.eq('final_bucket', finalBucket)
+    if (stage)               q = q.eq('application_stage', stage)
+    if (postedFrom)          q = q.gte('posted_at', postedFrom)
+    if (postedTo)            q = q.lte('posted_at', postedTo + 'T23:59:59')
+    if (addedFrom)           q = q.gte('date_added', addedFrom)
+    if (addedTo)             q = q.lte('date_added', addedTo + 'T23:59:59')
     return q
   }
 
@@ -40,7 +41,7 @@ async function fetchJobsPage(searchParams: SearchParams): Promise<{ jobs: AllJob
         'prefilter_reasons, disqualifier_flags, jd, application_stage'
       )
     ).order(sort, { ascending: dir === 'asc' }).range(from, to),
-    sb.from('jobs').select('source').not('source', 'is', null),
+    applyFilters(sb.from('jobs').select('source').not('source', 'is', null), { skipSource: true }),
   ])
 
   if (countResult.error) throw new Error(countResult.error.message)

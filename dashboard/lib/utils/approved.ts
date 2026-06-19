@@ -9,7 +9,6 @@ export interface ApprovedJob {
   final_bucket: string | null
   latest_ats_score: number | null
   latest_evaluated_at: string | null
-  is_bookmarked: boolean
   notes: string | null
   application_stage: string
   evaluation_id: string

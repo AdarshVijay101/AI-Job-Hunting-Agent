@@ -36,7 +36,8 @@ export interface AllJobFilters {
   prefilterDecision?: string
   agentStatus?: string
   finalBucket?: string
-  company?: string
+  search?: string
+  stage?: string
   postedFrom?: string
   postedTo?: string
   addedFrom?: string
@@ -94,15 +95,16 @@ export function parseJobsParams(params: RawParams): ParsedJobsParams {
   const dir: AllJobSortDir = rawDir === 'asc' ? 'asc' : 'desc'
 
   const filters: AllJobFilters = {}
-  const company       = sp(params, 'company');    if (company)   filters.company           = company
-  const source        = sp(params, 'source');     if (source)    filters.source             = source
-  const prefilter     = sp(params, 'prefilter');  if (prefilter) filters.prefilterDecision  = prefilter
-  const agent         = sp(params, 'agent');      if (agent)     filters.agentStatus        = agent
-  const bucket        = sp(params, 'bucket');     if (bucket)    filters.finalBucket        = bucket
-  const postedFrom    = sp(params, 'posted_from');if (postedFrom)filters.postedFrom         = postedFrom
-  const postedTo      = sp(params, 'posted_to');  if (postedTo)  filters.postedTo           = postedTo
-  const addedFrom     = sp(params, 'added_from'); if (addedFrom) filters.addedFrom          = addedFrom
-  const addedTo       = sp(params, 'added_to');   if (addedTo)   filters.addedTo            = addedTo
+  const search        = sp(params, 'search');     if (search)    filters.search            = search
+  const source        = sp(params, 'source');     if (source)    filters.source            = source
+  const prefilter     = sp(params, 'prefilter');  if (prefilter) filters.prefilterDecision = prefilter
+  const agent         = sp(params, 'agent');      if (agent)     filters.agentStatus       = agent
+  const bucket        = sp(params, 'bucket');     if (bucket)    filters.finalBucket       = bucket
+  const stage         = sp(params, 'stage');      if (stage)     filters.stage             = stage
+  const postedFrom    = sp(params, 'posted_from');if (postedFrom)filters.postedFrom        = postedFrom
+  const postedTo      = sp(params, 'posted_to');  if (postedTo)  filters.postedTo          = postedTo
+  const addedFrom     = sp(params, 'added_from'); if (addedFrom) filters.addedFrom         = addedFrom
+  const addedTo       = sp(params, 'added_to');   if (addedTo)   filters.addedTo           = addedTo
 
   return { page, pageSize, sort, dir, filters }
 }

@@ -2,14 +2,15 @@
 
 import { useState, useEffect, useRef } from 'react'
 import { useRouter, usePathname } from 'next/navigation'
-import { ChevronUp, ChevronDown, ChevronsUpDown, Download } from 'lucide-react'
+import { ChevronUp, ChevronDown, ChevronsUpDown, Download, ExternalLink } from 'lucide-react'
 import { SlidePanel } from '@/components/ui/SlidePanel'
 import { Badge } from '@/components/ui/Badge'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { Pagination } from '@/components/ui/Pagination'
 import { DateRangePicker } from '@/components/ui/DateRangePicker'
-import { getStageStyle } from '@/lib/ui/status-styles'
-import { formatScore, formatDate, formatDateIso } from '@/lib/utils/transforms'
+import { ProofDrawer } from '@/components/proof/ProofDrawer'
+import { getStageStyle, STAGE_OPTIONS } from '@/lib/ui/status-styles'
+import { formatScore, formatDate } from '@/lib/utils/transforms'
 import type { AllJob, AllJobFilters, AllJobSortColumn, AllJobSortDir } from '@/lib/utils/jobs'
 
 function ScoreBar({ label, value }: { label: string; value: number | null }) {
@@ -106,9 +107,9 @@ function JobDetail({ job }: { job: AllJob }) {
             href={job.listing_link}
             target="_blank"
             rel="noopener noreferrer"
-            className="flex-shrink-0 rounded bg-indigo-600 px-2.5 py-1 text-xs font-medium text-white hover:bg-indigo-500 transition-colors"
+            className="flex items-center gap-1 flex-shrink-0 rounded bg-indigo-600 px-2.5 py-1 text-xs font-medium text-white hover:bg-indigo-500 transition-colors"
           >
-            Apply ↗
+            Apply <ExternalLink size={11} />
           </a>
         )}
       </div>
@@ -221,12 +222,13 @@ export function JobsTable({
   const pathname = usePathname()
 
   const [filters, setFilters]     = useState<AllJobFilters>(initialFilters)
-  const [searchText, setSearchText] = useState(initialFilters.company ?? '')
+  const [searchText, setSearchText] = useState(initialFilters.search ?? '')
   const [page, setPage]           = useState(initialPage)
   const [pageSize, setPageSize]   = useState(initialPageSize)
   const [sortCol, setSortCol]     = useState<AllJobSortColumn>(initialSort)
   const [sortDir, setSortDir]     = useState<AllJobSortDir>(initialDir)
   const [selected, setSelected]   = useState<AllJob | null>(null)
+  const [proofEvalId, setProofEvalId] = useState<string | null>(null)
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   function pushUrl(
@@ -237,11 +239,12 @@ export function JobsTable({
     sd: AllJobSortDir,
   ) {
     const params = new URLSearchParams()
-    if (f.company)           params.set('company',      f.company)
+    if (f.search)            params.set('search',       f.search)
     if (f.source)            params.set('source',       f.source)
     if (f.prefilterDecision) params.set('prefilter',    f.prefilterDecision)
     if (f.agentStatus)       params.set('agent',        f.agentStatus)
     if (f.finalBucket)       params.set('bucket',       f.finalBucket)
+    if (f.stage)             params.set('stage',        f.stage)
     if (f.postedFrom)        params.set('posted_from',  f.postedFrom)
     if (f.postedTo)          params.set('posted_to',    f.postedTo)
     if (f.addedFrom)         params.set('added_from',   f.addedFrom)
@@ -265,7 +268,7 @@ export function JobsTable({
     setSearchText(value)
     if (debounceRef.current) clearTimeout(debounceRef.current)
     debounceRef.current = setTimeout(() => {
-      const next = { ...filters, company: value || undefined }
+      const next = { ...filters, search: value || undefined }
       setFilters(next)
       pushUrl(next, 1, pageSize, sortCol, sortDir)
       setPage(1)
@@ -294,11 +297,12 @@ export function JobsTable({
 
   function handleExport() {
     const params = new URLSearchParams()
-    if (filters.company)           params.set('company',     filters.company)
+    if (filters.search)            params.set('search',      filters.search)
     if (filters.source)            params.set('source',      filters.source)
     if (filters.prefilterDecision) params.set('prefilter',   filters.prefilterDecision)
     if (filters.agentStatus)       params.set('agent',       filters.agentStatus)
     if (filters.finalBucket)       params.set('bucket',      filters.finalBucket)
+    if (filters.stage)             params.set('stage',       filters.stage)
     if (filters.postedFrom)        params.set('posted_from', filters.postedFrom)
     if (filters.postedTo)          params.set('posted_to',   filters.postedTo)
     if (filters.addedFrom)         params.set('added_from',  filters.addedFrom)
@@ -308,8 +312,7 @@ export function JobsTable({
     window.location.href = `/api/jobs/export?${params.toString()}`
   }
 
-  // Keep searchText in sync when navigating back/forward
-  useEffect(() => { setSearchText(filters.company ?? '') }, [filters.company])
+  useEffect(() => { setSearchText(filters.search ?? '') }, [filters.search])
 
   const hasFilters = Object.values(filters).some(v => !!v)
 
@@ -345,6 +348,11 @@ export function JobsTable({
         <select value={filters.finalBucket ?? ''} onChange={e => updateFilters(f => ({ ...f, finalBucket: e.target.value || undefined }))} className={inputCls}>
           <option value="">All buckets</option>
           {BUCKET_OPTIONS.map(v => <option key={v} value={v}>{v}</option>)}
+        </select>
+
+        <select value={filters.stage ?? ''} onChange={e => updateFilters(f => ({ ...f, stage: e.target.value || undefined }))} className={inputCls}>
+          <option value="">All stages</option>
+          {STAGE_OPTIONS.map(s => <option key={s} value={s}>{s.replaceAll('_', ' ')}</option>)}
         </select>
 
         <DateRangePicker label="Posted" from={filters.postedFrom} to={filters.postedTo} onChange={(from, to) => updateFilters(f => ({ ...f, postedFrom: from || undefined, postedTo: to || undefined }))} />
@@ -424,7 +432,7 @@ export function JobsTable({
                     <td className="px-4 py-3 text-xs tabular-nums text-zinc-500 dark:text-zinc-400">{formatScore(job.latest_ats_score)}</td>
                     <td className="px-4 py-3">
                       <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium ${getStageStyle(job.application_stage)}`}>
-                        {job.application_stage.replace('_', ' ')}
+                        {job.application_stage.replaceAll('_', ' ')}
                       </span>
                     </td>
                     <td className="px-4 py-3 text-xs text-zinc-500 dark:text-zinc-400">{formatDate(job.posted_at)}</td>
@@ -438,9 +446,25 @@ export function JobsTable({
         </>
       )}
 
-      <SlidePanel open={!!selected} onClose={() => setSelected(null)} title={selected ? `${selected.job_title ?? 'Job'} — ${selected.company_name ?? ''}` : ''}>
-        {selected && <JobDetail job={selected} />}
+      <SlidePanel open={!!selected} onClose={() => { setSelected(null); setProofEvalId(null) }} title={selected ? `${selected.job_title ?? 'Job'} — ${selected.company_name ?? ''}` : ''}>
+        {selected && (
+          <>
+            <JobDetail job={selected} />
+            {selected.evaluation_id && (
+              <div className="mt-4 border-t border-gray-200 dark:border-zinc-800 pt-4">
+                <button
+                  onClick={() => setProofEvalId(id => id ? null : selected.evaluation_id)}
+                  className="w-full rounded border border-gray-300 bg-white px-3 py-2 text-xs font-medium text-zinc-600 hover:bg-gray-50 hover:text-zinc-900 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-700 dark:hover:text-zinc-100 transition-colors"
+                >
+                  {proofEvalId ? 'Hide Proof' : 'View Proof →'}
+                </button>
+              </div>
+            )}
+          </>
+        )}
       </SlidePanel>
+
+      <ProofDrawer evaluationId={proofEvalId} onClose={() => setProofEvalId(null)} />
     </>
   )
 }

@@ -36,9 +36,10 @@ export interface AtsSummaryRow {
 
 export interface AtsSummaryFilters {
   search?: string
+  source?: string
   decision?: string
-  dateFrom?: string
-  dateTo?: string
+  evalFrom?: string
+  evalTo?: string
 }
 
 export type AtsSummarySortColumn =
@@ -91,10 +92,11 @@ export function parseAtsSummaryParams(params: RawParams): ParsedAtsSummaryParams
   const dir: SortDir = rawDir === 'asc' ? 'asc' : 'desc'
 
   const filters: AtsSummaryFilters = {}
-  const search   = sp(params, 'search');   if (search)   filters.search   = search
-  const decision = sp(params, 'decision'); if (decision) filters.decision  = decision
-  const dateFrom = sp(params, 'from');     if (dateFrom) filters.dateFrom  = dateFrom
-  const dateTo   = sp(params, 'to');       if (dateTo)   filters.dateTo    = dateTo
+  const search   = sp(params, 'search');    if (search)   filters.search   = search
+  const source   = sp(params, 'source');    if (source)   filters.source   = source
+  const decision = sp(params, 'decision');  if (decision) filters.decision = decision
+  const evalFrom = sp(params, 'eval_from'); if (evalFrom) filters.evalFrom = evalFrom
+  const evalTo   = sp(params, 'eval_to');   if (evalTo)   filters.evalTo   = evalTo
 
   return { page, pageSize, sort, dir, filters }
 }

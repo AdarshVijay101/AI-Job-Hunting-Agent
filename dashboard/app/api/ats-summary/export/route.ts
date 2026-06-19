@@ -19,11 +19,12 @@ export async function GET(request: NextRequest) {
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   function applyFilters(q: any): any {
-    const { search, decision, dateFrom, dateTo } = filters
+    const { search, source, decision, evalFrom, evalTo } = filters
     if (search)   q = q.or(`company_name.ilike.%${search}%,job_title.ilike.%${search}%`)
+    if (source)   q = q.eq('source', source)
     if (decision) q = q.eq('decision', decision)
-    if (dateFrom) q = q.gte('evaluated_at', dateFrom)
-    if (dateTo)   q = q.lte('evaluated_at', dateTo + 'T23:59:59')
+    if (evalFrom) q = q.gte('evaluated_at', evalFrom)
+    if (evalTo)   q = q.lte('evaluated_at', evalTo + 'T23:59:59')
     return q
   }
 

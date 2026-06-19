@@ -9,12 +9,13 @@ import { Pagination } from '@/components/ui/Pagination'
 import { DateRangePicker } from '@/components/ui/DateRangePicker'
 import { ProofDrawer } from '@/components/proof/ProofDrawer'
 import { getStageStyle } from '@/lib/ui/status-styles'
-import { formatScore, formatDate, formatDateIso } from '@/lib/utils/transforms'
+import { formatScore, formatDate } from '@/lib/utils/transforms'
 import type { AtsSummaryRow, AtsSummaryFilters, AtsSummarySortColumn, SortDir } from '@/lib/utils/ats-summary'
 
 interface Props {
   rows: AtsSummaryRow[]
   total: number
+  sources: string[]
   initialFilters?: AtsSummaryFilters
   initialPage?: number
   initialPageSize?: number
@@ -48,6 +49,7 @@ function SortIcon({ column, sortCol, sortDir }: { column: AtsSummarySortColumn |
 export function AtsSummaryTable({
   rows,
   total,
+  sources,
   initialFilters = {},
   initialPage = 1,
   initialPageSize = 25,
@@ -70,9 +72,10 @@ export function AtsSummaryTable({
   function pushUrl(f: AtsSummaryFilters, p: number, ps: number, sc: AtsSummarySortColumn, sd: SortDir) {
     const params = new URLSearchParams()
     if (f.search)   params.set('search',    f.search)
+    if (f.source)   params.set('source',    f.source)
     if (f.decision) params.set('decision',  f.decision)
-    if (f.dateFrom) params.set('from',      f.dateFrom)
-    if (f.dateTo)   params.set('to',        f.dateTo)
+    if (f.evalFrom) params.set('eval_from', f.evalFrom)
+    if (f.evalTo)   params.set('eval_to',   f.evalTo)
     if (p > 1)      params.set('page',      String(p))
     if (ps !== 25)  params.set('page_size', String(ps))
     if (sc !== 'evaluated_at') params.set('sort', sc)
@@ -121,10 +124,11 @@ export function AtsSummaryTable({
 
   function handleExport() {
     const params = new URLSearchParams()
-    if (filters.search)   params.set('search',   filters.search)
-    if (filters.decision) params.set('decision', filters.decision)
-    if (filters.dateFrom) params.set('from',     filters.dateFrom)
-    if (filters.dateTo)   params.set('to',       filters.dateTo)
+    if (filters.search)   params.set('search',    filters.search)
+    if (filters.source)   params.set('source',    filters.source)
+    if (filters.decision) params.set('decision',  filters.decision)
+    if (filters.evalFrom) params.set('eval_from', filters.evalFrom)
+    if (filters.evalTo)   params.set('eval_to',   filters.evalTo)
     params.set('sort', sortCol)
     params.set('dir', sortDir)
     window.location.href = `/api/ats-summary/export?${params.toString()}`
@@ -132,7 +136,7 @@ export function AtsSummaryTable({
 
   useEffect(() => { setSearchText(filters.search ?? '') }, [filters.search])
 
-  const hasFilters = !!(filters.search || filters.decision || filters.dateFrom || filters.dateTo)
+  const hasFilters = Object.values(filters).some(v => !!v)
 
   const inputCls = 'h-7 rounded border border-gray-300 bg-white px-2 text-xs text-zinc-700 placeholder-zinc-400 focus:outline-none focus:ring-1 focus:ring-indigo-500 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200 dark:placeholder-zinc-600'
 
@@ -150,6 +154,11 @@ export function AtsSummaryTable({
           className={inputCls}
         />
 
+        <select value={filters.source ?? ''} onChange={e => updateFilters(f => ({ ...f, source: e.target.value || undefined }))} className={inputCls}>
+          <option value="">All sources</option>
+          {sources.map(s => <option key={s} value={s}>{s}</option>)}
+        </select>
+
         <select
           value={filters.decision ?? ''}
           onChange={e => updateFilters(f => ({ ...f, decision: e.target.value || undefined }))}
@@ -163,9 +172,9 @@ export function AtsSummaryTable({
 
         <DateRangePicker
           label="Evaluated"
-          from={filters.dateFrom}
-          to={filters.dateTo}
-          onChange={(from, to) => updateFilters(f => ({ ...f, dateFrom: from || undefined, dateTo: to || undefined }))}
+          from={filters.evalFrom}
+          to={filters.evalTo}
+          onChange={(from, to) => updateFilters(f => ({ ...f, evalFrom: from || undefined, evalTo: to || undefined }))}
         />
 
         {hasFilters && (
@@ -253,7 +262,7 @@ export function AtsSummaryTable({
                     <td className="px-4 py-3"><Badge value={row.decision ?? ''} /></td>
                     <td className="px-4 py-3">
                       <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium ${getStageStyle(row.application_stage)}`}>
-                        {row.application_stage.replace('_', ' ')}
+                        {row.application_stage.replaceAll('_', ' ')}
                       </span>
                     </td>
                     <td className="px-4 py-3 text-xs tabular-nums text-zinc-500 dark:text-zinc-400">{row.proof_rows}</td>
