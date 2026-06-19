@@ -1,6 +1,7 @@
 'use client'
 
 import { useState } from 'react'
+import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import {
@@ -9,6 +10,7 @@ import {
   ClipboardList,
   Clock,
   FileText,
+  LogOut,
   TrendingUp,
   Trash2,
   Settings,
@@ -17,6 +19,7 @@ import {
 } from 'lucide-react'
 import { isActiveRoute } from '@/lib/utils/nav'
 import { ThemeToggle } from '@/components/ui/ThemeToggle'
+import { getSupabaseBrowserClient } from '@/lib/supabase/client'
 
 const NAV_ITEMS = [
   { href: '/approved',    label: 'Approved Jobs', icon: CheckCircle   },
@@ -31,7 +34,15 @@ const NAV_ITEMS = [
 
 export function Sidebar() {
   const pathname = usePathname()
+  const router = useRouter()
   const [collapsed, setCollapsed] = useState(false)
+
+  async function handleLogout() {
+    const supabase = getSupabaseBrowserClient()
+    await supabase.auth.signOut()
+    router.push('/login')
+    router.refresh()
+  }
 
   return (
     <aside className={`shrink-0 flex flex-col bg-white border-r border-gray-200 dark:bg-zinc-900 dark:border-zinc-800 transition-all duration-200 ${collapsed ? 'w-14' : 'w-56'}`}>
@@ -69,9 +80,17 @@ export function Sidebar() {
         })}
       </nav>
 
-      {/* Bottom: theme toggle + collapse button */}
+      {/* Bottom: theme toggle + logout + collapse button */}
       <div className={`border-t border-gray-200 dark:border-zinc-800 pt-3 pb-3 px-2 flex flex-col gap-1`}>
         <ThemeToggle iconOnly={collapsed} />
+        <button
+          onClick={handleLogout}
+          className={`flex items-center gap-2 rounded-md px-3 py-2 text-xs text-zinc-500 hover:text-red-400 hover:bg-gray-100 dark:hover:bg-zinc-800/50 transition-colors ${collapsed ? 'justify-center px-0' : ''}`}
+          title="Sign out"
+        >
+          <LogOut size={14} />
+          {!collapsed && <span>Sign out</span>}
+        </button>
         <button
           onClick={() => setCollapsed(c => !c)}
           className={`flex items-center gap-2 rounded-md px-3 py-2 text-xs text-zinc-500 hover:text-zinc-700 hover:bg-gray-100 dark:hover:text-zinc-300 dark:hover:bg-zinc-800/50 transition-colors ${collapsed ? 'justify-center px-0' : ''}`}

@@ -5,7 +5,7 @@ Phase 2:
 1. **Server-Side Pagination & Streaming Export (Improvement #13):** ✅ Done — Supabase `.range()` + `count: exact` on all three table pages (`/jobs`, `/approved`, `/ats-summary`). All state (filters + sort + page + page_size) in URL params. Streaming export API routes at `/api/jobs/export`, `/api/approved/export`, `/api/ats-summary/export`. Page size options 25/50/100.
 2. **Application Tracker & Retention Pruning (Improvement #14):** ✅ Done — `application_stage` column (7 values: saved/applied/interviewing/offered/rejected/withdrawn/not_applied, default `saved`) on `jobs`. Inline editable stage dropdown in Approved Jobs table rows + stage filter in toolbar (stage change calls `router.refresh()` so filtered rows disappear immediately and counts stay accurate). Editable notes textarea in JobDetail slide panel with explicit Save button (on success updates `selected` in place and calls `router.refresh()` so notes persist across close/reopen without a full page reload). Read-only stage badge in All Jobs and ATS Summary tables. Notes displayed read-only in ProofDrawer. Single `PATCH /api/jobs/[id]` route. Terminal cleanup rule on Cleanup page prunes rejected/withdrawn/not_applied jobs older than N days (default 30).
 3. **API Error Sanitization (Improvement #16):** ✅ Done — All Next.js API routes return generic string messages. Raw Supabase/PostgreSQL error objects never reach the client response body.
-4. **Prompt Caching (Improvement #1):** Add `cache_control: {type: "ephemeral"}` to the system prompt block in `_call_anthropic_async()` and `_call_anthropic()` in `src/llm/llm_client.py`. Saves ~90% of system-prompt input tokens within a batch (same resume → same system prompt across all jobs in a run). Only applies when `LLM_PROVIDER=anthropic`. Sync version needs the same change for `check_llm_provider.py --live-test`.
+4. **Prompt Caching (Improvement #1):** ⏸ BACKLOG — Only Anthropic requires explicit `cache_control: {type: "ephemeral"}` on the system prompt block to opt into caching. All other supported providers (OpenAI, OpenRouter, DeepSeek, Qwen) cache automatically at the provider level; no code change unlocks anything for them. Skipped because active provider is Gemma via OpenRouter (caching already transparent). Revisit if/when switching back to `LLM_PROVIDER=anthropic`.
 5. **Configuration UI (Improvement #19):** ✅ Done — `pipeline_config` Supabase table (keys: `apify`, `pipeline`, `profile`, each a JSONB blob). `src/config_loader.py` reads from DB at runtime; legacy YAML files superseded. Settings page (`/settings`) has three collapsible section cards with Save buttons calling `PATCH /api/config/[key]`. `phrase_lists.yaml` remains file-based; `actor_id` is stored in the `apify` config row.
 6. **Cross-Page Filter & UX Consistency:** ✅ Done — `skipSource` faceted filter pattern on all three pages; stage + source filters added to `/jobs` and `/ats-summary`; URL param names unified (`search`, `eval_from`/`eval_to`); `replaceAll` fix for stage badge labels; ProofDrawer wired into `/jobs` slide panel; `hasFilters` uses `Object.values().some()` on all pages.
 7. **Pipeline Dedup Hardening:** ✅ Done — `_normalize_url()` strips tracking params (utm_*, trk, ref, src, gclid, etc.), lowercases host, strips trailing slash. Applied in `normalize_item()` so all dedup layers (in-memory set, DB query, upsert) operate on canonical URLs. NULL listing_link guard added to deduplicator. `insert()` replaced with `upsert(on_conflict=listing_link, ignore_duplicates=True)`.
@@ -38,14 +38,17 @@ Skip any one of these and users' data mixes or one user degrades another's exper
 
 **6. Authentication, Transport Security, & Consent (Improvements #15 & #17)**
 
-**Authentication Middleware:**
-- Integrate Supabase Auth into the Next.js app. When the owner creates their account via `supabase.auth.signUp()`, their UUID becomes the anchor for all data ownership.
-- Create `dashboard/middleware.ts` using `@supabase/ssr`. The middleware intercepts every request, validates the session cookie, and redirects unauthenticated traffic to `/login`. Matcher must cover all pages AND all `/api/*` routes — especially `/api/cleanup` (bulk DELETE, currently wide open).
-- Create `app/login/page.tsx` — Supabase email/password sign-in form. On success, Supabase sets an `sb-<project>-auth-token` httpOnly cookie automatically.
+**Authentication Middleware:** ✅ Done
+- `dashboard/middleware.ts` — `@supabase/ssr` server client; calls `getUser()` (re-verifies with Supabase server, not local cookie). Guards all pages + `/api/*` routes; unauthenticated traffic → `/login`. Sets `x-pathname` header on every response so root layout can conditionally render Sidebar without client-side hooks.
+- `dashboard/app/login/page.tsx` — email/password form. On success, uses `window.location.href` (full reload) so fresh session cookies are picked up by middleware on the next request.
+- `dashboard/app/api/auth/logout/route.ts` — POST route; calls `supabase.auth.signOut()`.
+- `dashboard/app/api/auth/callback/route.ts` — PKCE code exchange for invite/reset email links. Recovery type → `/auth/reset-password`; others → `/approved`.
+- `dashboard/app/auth/reset-password/page.tsx` — password update form with Zod validation (min 8 chars, confirm match).
+- `dashboard/lib/supabase/client.ts` — browser-side `createBrowserClient` wrapper.
 
-**Transport Security:**
-- Next.js serves HTTP and does not terminate TLS. Add a `headers()` function to `next.config.ts` that appends `Strict-Transport-Security: max-age=31536000; includeSubDomains`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, and a Content-Security-Policy to every response.
-- Add an `nginx` service to `docker-compose.yml` as a TLS-terminating reverse proxy in front of the Next.js container. It handles the HTTPS certificate (Let's Encrypt or a mounted cert) and proxies plaintext to `jha-dashboard:3000`.
+**Transport Security:** ✅ Done
+- `next.config.ts` — HSTS, X-Frame-Options: DENY, X-Content-Type-Options, Referrer-Policy, Permissions-Policy, CSP. CSP includes `'unsafe-eval'` in development only (webpack HMR / React Fast Refresh requires it); production CSP is strict.
+- `docker-compose.yml` + `nginx/nginx.conf` — nginx TLS-terminating proxy under `profiles: ["prod"]` (HTTP→HTTPS redirect + proxy to jha-dashboard:3000).
 
 **PII Consent Gate:**
 - The pipeline sends full resume text to third-party LLMs. Before a user's profile is activated, the dashboard must capture explicit consent.
@@ -438,11 +441,12 @@ Apply in Supabase SQL editor in this order:
 
 ```
 Immediate (pre-Phase 2.2, safe to run now)
-        Add is_latest partial unique index          [add_is_latest_unique_index.sql, 0.5 day]
+        Add is_latest partial unique index          ✅ Done [add_is_latest_unique_index.sql]
 
-Week 1  Prompt Caching (#1)                        [src/llm/llm_client.py, 1 day]
-        Security headers + HSTS (#17)               [next.config.ts + nginx, 0.5 day]
-        Auth middleware + login page (#15 auth)     [Next.js middleware + /login, 2–3 days]
+Week 1  Prompt Caching (#1)                        ⏸ BACKLOG — Anthropic-only; active provider is OpenRouter/Gemma
+        Security headers + HSTS (#17)               ✅ Done [next.config.ts + nginx]
+        Auth middleware + login page (#15 auth)     ✅ Done [middleware.ts + /login + /auth/callback + /auth/reset-password]
+                                                           Note: CSP uses 'unsafe-eval' in dev only (webpack HMR); prod CSP is strict
 
 Week 2  PII consent gate (#15 consent)              [activate route + modal, 1 day]
         Schema migrations 2–5 + backfill            [SQL, 1 day]

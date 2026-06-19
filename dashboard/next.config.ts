@@ -1,5 +1,7 @@
 import type { NextConfig } from "next";
 
+const isDev = process.env.NODE_ENV === "development";
+
 const securityHeaders = [
   {
     key: "Strict-Transport-Security",
@@ -23,11 +25,11 @@ const securityHeaders = [
   },
   {
     // unsafe-inline required for Next.js hydration scripts and Tailwind inline styles.
-    // Upgrade to nonce-based CSP when auth middleware is added (Phase 2.2 Week 2).
+    // unsafe-eval required in dev only for webpack HMR / React Fast Refresh.
     key: "Content-Security-Policy",
     value: [
       "default-src 'self'",
-      "script-src 'self' 'unsafe-inline'",
+      `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ""}`,
       "style-src 'self' 'unsafe-inline'",
       "connect-src 'self' https://*.supabase.co wss://*.supabase.co",
       "img-src 'self' data: blob:",
