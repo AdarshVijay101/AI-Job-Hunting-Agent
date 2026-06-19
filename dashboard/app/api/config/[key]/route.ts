@@ -29,6 +29,13 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ key: s
   }
 
   const sb = getSupabaseClient()
+
+  const { data: existing } = await sb.from('pipeline_config').select('value').eq('key', key).single()
+  if (existing?.value && typeof existing.value === 'object') {
+    const merged = { ...(existing.value as Record<string, unknown>), ...(body as Record<string, unknown>) }
+    body = merged
+  }
+
   const { error } = await sb
     .from('pipeline_config')
     .update({ value: body, updated_at: new Date().toISOString() })

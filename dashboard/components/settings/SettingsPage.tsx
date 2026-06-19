@@ -138,7 +138,7 @@ function JsonEditor({ label, value, onChange, error }: { label: string; value: s
 
 const KNOWN_LIST_FIELDS = ['titleSearch', 'titleExclusionSearch', 'locationSearch', 'organizationExclusionSearch', 'descriptionExclusionSearch'] as const
 const KNOWN_BOOL_FIELDS  = ['includeAi', 'includeLinkedIn', 'removeAgency', 'aiHasSalary', 'aiVisaSponsorshipFilter', 'populateAiRemoteLocation', 'populateAiRemoteLocationDerived'] as const
-const KNOWN_SCALAR_FIELDS = ['timeRange', 'limit'] as const
+const KNOWN_SCALAR_FIELDS = ['timeRange', 'limit', 'descriptionType'] as const
 const ALL_KNOWN_BASE_FIELDS = new Set([...KNOWN_LIST_FIELDS, ...KNOWN_BOOL_FIELDS, ...KNOWN_SCALAR_FIELDS, 'remote only (legacy)'])
 
 // ─── Section: Apify ───────────────────────────────────────────────────────────
@@ -153,8 +153,9 @@ function ApifySection({ initial }: { initial: Record<string, unknown> }) {
   const [bools, setBools] = useState<Record<string, boolean>>(
     Object.fromEntries(KNOWN_BOOL_FIELDS.map(f => [f, !!(base0[f])]))
   )
-  const [timeRange, setTimeRange] = useState(String(base0.timeRange ?? '24h'))
-  const [limit, setLimit]         = useState(String(base0.limit ?? 200))
+  const [timeRange,       setTimeRange]       = useState(String(base0.timeRange       ?? '24h'))
+  const [limit,           setLimit]           = useState(String(base0.limit           ?? 200))
+  const [descriptionType, setDescriptionType] = useState(String(base0.descriptionType ?? 'text'))
 
   // Extra fields = anything in base not in known set
   const extraInitial = Object.fromEntries(Object.entries(base0).filter(([k]) => !ALL_KNOWN_BASE_FIELDS.has(k)))
@@ -182,12 +183,14 @@ function ApifySection({ initial }: { initial: Record<string, unknown> }) {
     setRunsError(null)
 
     const base: Record<string, unknown> = {
-      timeRange,
+      ...(timeRange.trim() ? { timeRange: timeRange.trim() } : {}),
       limit: Number(limit),
+      descriptionType: descriptionType.trim() || 'text',
       ...Object.fromEntries(KNOWN_BOOL_FIELDS.map(f => [f, bools[f]])),
       ...Object.fromEntries(KNOWN_LIST_FIELDS.map(f => [f, lists[f]])),
       ...extra,
     }
+
     return { base, runs }
   }
 
@@ -206,14 +209,18 @@ function ApifySection({ initial }: { initial: Record<string, unknown> }) {
 
   return (
     <SectionCard title="Apify Search" onSave={handleSave} saving={saving} saved={saved} error={error}>
-      <div className="grid grid-cols-2 gap-3">
+      <div className="grid grid-cols-3 gap-3">
         <div>
           <label className={labelCls}>Time Range</label>
-          <input value={timeRange} onChange={e => setTimeRange(e.target.value)} className={inputCls} />
+          <input value={timeRange} onChange={e => setTimeRange(e.target.value)} placeholder="e.g. 24h" className={inputCls} />
         </div>
         <div>
           <label className={labelCls}>Limit (per run)</label>
           <input type="number" value={limit} onChange={e => setLimit(e.target.value)} className={inputCls} />
+        </div>
+        <div>
+          <label className={labelCls}>Description Type</label>
+          <input value={descriptionType} onChange={e => setDescriptionType(e.target.value)} placeholder="text" className={inputCls} />
         </div>
       </div>
 
