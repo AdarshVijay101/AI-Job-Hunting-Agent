@@ -1,6 +1,7 @@
 from datetime import datetime, timezone
 from src.db import get_supabase_client
 
+# PostgREST serialises .in_() as a URL query string; 100 keeps it well under the limit.
 _BATCH_SIZE = 100
 
 
@@ -24,7 +25,10 @@ def deduplicate(jobs: list[dict]) -> tuple[list[dict], list[dict]]:
 
     new_jobs, duplicate_jobs = [], []
     for job in jobs:
-        (duplicate_jobs if job.get("listing_link") in known_links else new_jobs).append(job)
+        link = job.get("listing_link")
+        if not link:
+            continue  # no URL — cannot dedup; skip rather than silently pass through
+        (duplicate_jobs if link in known_links else new_jobs).append(job)
 
     if duplicate_jobs:
         dup_links = [j["listing_link"] for j in duplicate_jobs]

@@ -5,6 +5,7 @@ from src.fetch.apify_client import (
     _resolve_runs,
     _resolve_ats,
     _normalize_location,
+    _normalize_url,
     _fetch_single_run,
     normalize_item,
     MAX_RUNS,
@@ -200,6 +201,75 @@ class TestNormalizeLocation:
 
 
 # ---------------------------------------------------------------------------
+# _normalize_url
+# ---------------------------------------------------------------------------
+
+class TestNormalizeUrl:
+    def test_returns_none_for_none(self):
+        assert _normalize_url(None) is None
+
+    def test_returns_none_for_empty_string(self):
+        assert _normalize_url("") is None
+
+    def test_clean_url_unchanged(self):
+        url = "https://boards.greenhouse.io/company/jobs/123456"
+        assert _normalize_url(url) == url
+
+    def test_strips_utm_params(self):
+        url = "https://boards.greenhouse.io/company/jobs/123456?utm_source=linkedin&utm_medium=organic"
+        assert _normalize_url(url) == "https://boards.greenhouse.io/company/jobs/123456"
+
+    def test_strips_linkedin_trk(self):
+        url = "https://www.linkedin.com/jobs/view/4123456789?trk=jobs_biz_pref_badge"
+        assert _normalize_url(url) == "https://www.linkedin.com/jobs/view/4123456789"
+
+    def test_strips_ref_param(self):
+        url = "https://jobs.lever.co/company/uuid?ref=linkedin"
+        assert _normalize_url(url) == "https://jobs.lever.co/company/uuid"
+
+    def test_strips_src_param(self):
+        url = "https://jobs.ashbyhq.com/company/uuid?src=Linkedin"
+        assert _normalize_url(url) == "https://jobs.ashbyhq.com/company/uuid"
+
+    def test_preserves_non_tracking_params(self):
+        url = "https://careers.example.com/apply?jobId=12345&dept=eng"
+        result = _normalize_url(url)
+        assert "jobId=12345" in result
+        assert "dept=eng" in result
+
+    def test_strips_tracking_but_keeps_job_param(self):
+        url = "https://careers.example.com/apply?jobId=12345&utm_source=indeed"
+        result = _normalize_url(url)
+        assert "jobId=12345" in result
+        assert "utm_source" not in result
+
+    def test_lowercases_host(self):
+        url = "https://BOARDS.Greenhouse.IO/company/jobs/123456"
+        assert _normalize_url(url) == "https://boards.greenhouse.io/company/jobs/123456"
+
+    def test_strips_trailing_slash_from_path(self):
+        url = "https://jobs.lever.co/company/uuid/"
+        assert _normalize_url(url) == "https://jobs.lever.co/company/uuid"
+
+    def test_preserves_scheme(self):
+        url = "http://jobs.example.com/job/1"
+        assert _normalize_url(url).startswith("http://")
+
+    def test_multiple_tracking_params_all_stripped(self):
+        url = "https://boards.greenhouse.io/company/jobs/99?utm_source=li&utm_campaign=spring&trk=abc&ref=home"
+        assert _normalize_url(url) == "https://boards.greenhouse.io/company/jobs/99"
+
+    def test_malformed_url_returned_as_is(self):
+        url = "not_a_url_at_all"
+        assert _normalize_url(url) == url
+
+    def test_same_params_different_order_produce_same_output(self):
+        url_a = "https://example.com/job?b=2&a=1"
+        url_b = "https://example.com/job?a=1&b=2"
+        assert _normalize_url(url_a) == _normalize_url(url_b)
+
+
+# ---------------------------------------------------------------------------
 # normalize_item
 # ---------------------------------------------------------------------------
 
@@ -242,6 +312,16 @@ class TestNormalizeItem:
         assert result["posted_at"] is None
         assert result["job_id"] is None
         assert result["source"] is None
+
+    def test_tracking_params_stripped_from_listing_link(self):
+        item = self._item(url="https://boards.greenhouse.io/company/jobs/123?utm_source=linkedin&trk=abc")
+        result = normalize_item(item)
+        assert result["listing_link"] == "https://boards.greenhouse.io/company/jobs/123"
+
+    def test_listing_link_host_lowercased(self):
+        item = self._item(url="https://Jobs.Lever.CO/company/uuid/")
+        result = normalize_item(item)
+        assert result["listing_link"] == "https://jobs.lever.co/company/uuid"
 
 
 # ---------------------------------------------------------------------------

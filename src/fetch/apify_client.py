@@ -1,5 +1,6 @@
 import os
 import httpx
+from urllib.parse import urlparse, urlunparse, urlencode, parse_qs
 from dotenv import load_dotenv
 from src.config_loader import load_config as _load_db_config
 
@@ -11,6 +12,35 @@ MAX_RUNS = 10
 
 def load_config() -> dict:
     return _load_db_config("apify")
+
+
+_STRIP_PARAMS = frozenset({
+    # Google UTM
+    'utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content', 'utm_id',
+    # LinkedIn
+    'trk', 'trkinfo', 'trkcode', 'currentjobid', 'li_source', 'li_medium',
+    # Generic referral / source
+    'ref', 'referer', 'referral', 'referralcode', 'src', 'source',
+    # Ad click IDs
+    'gclid', 'fbclid', 'dclid', 'msclkid',
+    # Campaign IDs
+    'cid', 'mcid', 'icid', 'trackingid',
+})
+
+
+def _normalize_url(url: str | None) -> str | None:
+    if not url:
+        return None
+    try:
+        parsed = urlparse(url)
+        netloc = parsed.netloc.lower()
+        path = parsed.path.rstrip('/') or '/'
+        qs = parse_qs(parsed.query, keep_blank_values=True)
+        qs_clean = {k: v for k, v in qs.items() if k.lower() not in _STRIP_PARAMS}
+        query = urlencode(sorted(qs_clean.items()), doseq=True)
+        return urlunparse((parsed.scheme, netloc, path, '', query, ''))
+    except Exception:
+        return url
 
 
 _ATS_PATTERNS = {
@@ -48,7 +78,7 @@ def _normalize_location(raw) -> str | None:
 
 
 def normalize_item(item: dict) -> dict | None:
-    listing_link = item.get("url")
+    listing_link = _normalize_url(item.get("url"))
     if not listing_link:
         return None
 

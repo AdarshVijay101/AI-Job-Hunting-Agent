@@ -27,9 +27,10 @@ def insert_jobs(new_jobs: list[dict]) -> tuple[int, int]:
         })
 
     try:
-        client.table("jobs").insert(rows).execute()
-        print(f"Inserter: {len(rows)} inserted")
+        client.table("jobs").upsert(rows, on_conflict="listing_link", ignore_duplicates=True).execute()
+        print(f"Inserter: {len(rows)} upserted ({len(rows)} attempted)")
         return len(rows), 0
     except Exception as e:
-        print(f"Inserter ERROR: {e}")
+        links = [r.get("listing_link", "<no-url>") for r in rows[:5]]
+        print(f"Inserter ERROR ({len(rows)} rows, first 5 links: {links}): {e}")
         return 0, len(rows)
