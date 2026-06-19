@@ -164,19 +164,9 @@ CREATE OR REPLACE VIEW v_ranked_jobs WITH (security_invoker = true) AS
 -- Same pattern for v_ats_evaluation_summary, v_ats_match_proof, v_all_evaluated_jobs
 ```
 
-**7g. FK constraint bug — `ats_requirement_matches.resume_id ON DELETE RESTRICT`**
+**7g. `ats_requirement_matches.resume_id` — no FK constraint in production**
 
-This is an existing production bug independent of multi-tenancy. `ats_requirement_matches.resume_id` references `resume_versions` with `ON DELETE RESTRICT`. Attempting to delete any resume that has even one proof row fails with a FK violation — the delete is silently blocked at the DB level. The cascade chain that does work: deleting a `jobs` row cascades to `job_evaluations` and then to `ats_requirement_matches`. But the `resume_id` FK runs across that chain and blocks resume deletion independently.
-
-```sql
-ALTER TABLE ats_requirement_matches
-  DROP CONSTRAINT ats_requirement_matches_resume_id_fkey,
-  ADD CONSTRAINT ats_requirement_matches_resume_id_fkey
-    FOREIGN KEY (resume_id) REFERENCES resume_versions(id)
-    ON DELETE SET NULL;
-```
-
-This migration is additive and safe. It must run before any resume deletion is ever attempted in production. After the change, deleting a resume nullifies `resume_id` on historical proof rows — the proof data is preserved but the resume reference becomes `NULL`.
+The migration SQL (`add_ats_requirement_matches.sql`) declares `resume_id` with an inline `references public.resume_versions(id) on delete restrict`, but querying `pg_constraint` confirms no FK constraint was actually created on this column in the live DB. Resume deletion is not blocked. No migration needed for this item.
 
 **7h. IDOR vulnerabilities on API routes**
 
@@ -428,8 +418,7 @@ Uses the existing `add_analytics_rpcs.sql` aggregate functions, extended with an
 
 Apply in Supabase SQL editor in this order:
 
-1. `fix_resume_fk_restrict.sql` — change `ats_requirement_matches.resume_id` FK from `ON DELETE RESTRICT` to `ON DELETE SET NULL` (production bug fix; safe to run immediately, before any other Phase 2.2 changes)
-2. `add_user_id_columns.sql` — add `user_id` to all tables (jobs, job_evaluations, ats_requirement_matches, resume_versions, pipeline_runs, pipeline_config); backfill owner UUID
+1. `add_user_id_columns.sql` — add `user_id` to all tables (jobs, job_evaluations, ats_requirement_matches, resume_versions, pipeline_runs, pipeline_config); backfill owner UUID
 3. `fix_listing_link_unique.sql` — drop global `UNIQUE(listing_link)`, add `UNIQUE(listing_link, user_id)`
 4. `fix_pipeline_config_unique.sql` — change `pipeline_config` PK/unique from `key`-only to `(user_id, key)` (breaking change — requires backfill in step 2 first)
 5. `add_consent_column.sql` — add `consent_given_at TIMESTAMPTZ` to `resume_versions`
@@ -449,7 +438,6 @@ Apply in Supabase SQL editor in this order:
 
 ```
 Immediate (pre-Phase 2.2, safe to run now)
-        Fix resume FK RESTRICT → SET NULL           [fix_resume_fk_restrict.sql, 0.5 day]
         Add is_latest partial unique index          [add_is_latest_unique_index.sql, 0.5 day]
 
 Week 1  Prompt Caching (#1)                        [src/llm/llm_client.py, 1 day]
