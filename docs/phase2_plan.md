@@ -4,31 +4,484 @@ Phase 2:
 **Phase 2.1: Single-User Foundation & Hardening**
 1. **Server-Side Pagination & Streaming Export (Improvement #13):** ✅ Done — Supabase `.range()` + `count: exact` on all three table pages (`/jobs`, `/approved`, `/ats-summary`). All state (filters + sort + page + page_size) in URL params. Streaming export API routes at `/api/jobs/export`, `/api/approved/export`, `/api/ats-summary/export`. Page size options 25/50/100.
 2. **Application Tracker & Retention Pruning (Improvement #14):** ✅ Done — `application_stage` column (7 values: saved/applied/interviewing/offered/rejected/withdrawn/not_applied, default `saved`) on `jobs`. Inline editable stage dropdown in Approved Jobs table rows + stage filter in toolbar (stage change calls `router.refresh()` so filtered rows disappear immediately and counts stay accurate). Editable notes textarea in JobDetail slide panel with explicit Save button (on success updates `selected` in place and calls `router.refresh()` so notes persist across close/reopen without a full page reload). Read-only stage badge in All Jobs and ATS Summary tables. Notes displayed read-only in ProofDrawer. Single `PATCH /api/jobs/[id]` route. Terminal cleanup rule on Cleanup page prunes rejected/withdrawn/not_applied jobs older than N days (default 30).
-3. **API Error Sanitization (Improvement #16):** Mask raw PostgreSQL errors in Next.js API routes to prevent schema information leakage.
-4. **Prompt Caching (Improvement #1):** Add `cache_control` headers to the LLM client to reduce token costs per run.
-5. **Configuration UI (Improvement #19):** ✅ Done — `pipeline_config` Supabase table (keys: `apify`, `pipeline`, `profile`, each a JSONB blob). `src/config_loader.py` reads from DB at runtime; legacy YAML files superseded. Settings page (`/settings`) has three collapsible section cards with Save buttons calling `PATCH /api/config/[key]`. `phrase_lists.yaml` remains file-based; `actor_id` is a constant in `apify_client.py`.
+3. **API Error Sanitization (Improvement #16):** ✅ Done — All Next.js API routes return generic string messages. Raw Supabase/PostgreSQL error objects never reach the client response body.
+4. **Prompt Caching (Improvement #1):** Add `cache_control: {type: "ephemeral"}` to the system prompt block in `_call_anthropic_async()` and `_call_anthropic()` in `src/llm/llm_client.py`. Saves ~90% of system-prompt input tokens within a batch (same resume → same system prompt across all jobs in a run). Only applies when `LLM_PROVIDER=anthropic`. Sync version needs the same change for `check_llm_provider.py --live-test`.
+5. **Configuration UI (Improvement #19):** ✅ Done — `pipeline_config` Supabase table (keys: `apify`, `pipeline`, `profile`, each a JSONB blob). `src/config_loader.py` reads from DB at runtime; legacy YAML files superseded. Settings page (`/settings`) has three collapsible section cards with Save buttons calling `PATCH /api/config/[key]`. `phrase_lists.yaml` remains file-based; `actor_id` is stored in the `apify` config row.
+6. **Cross-Page Filter & UX Consistency:** ✅ Done — `skipSource` faceted filter pattern on all three pages; stage + source filters added to `/jobs` and `/ats-summary`; URL param names unified (`search`, `eval_from`/`eval_to`); `replaceAll` fix for stage badge labels; ProofDrawer wired into `/jobs` slide panel; `hasFilters` uses `Object.values().some()` on all pages.
+7. **Pipeline Dedup Hardening:** ✅ Done — `_normalize_url()` strips tracking params (utm_*, trk, ref, src, gclid, etc.), lowercases host, strips trailing slash. Applied in `normalize_item()` so all dedup layers (in-memory set, DB query, upsert) operate on canonical URLs. NULL listing_link guard added to deduplicator. `insert()` replaced with `upsert(on_conflict=listing_link, ignore_duplicates=True)`.
 
 
 
 **Phase 2.2: Multi-Tenant Cutover & Operations**
 
+---
+
+### Overview: What Multi-Tenancy Actually Means
+
+Multi-tenancy is not just authentication. It has four distinct layers that must all be solved together, or data will cross user boundaries:
+
+| Layer | Problem | Solution |
+|---|---|---|
+| **Identity** | Who is making the request? | Supabase Auth + JWT |
+| **Data Routing** | Does every row know who owns it? | `user_id` FK on every table |
+| **Pipeline Isolation** | Does the pipeline write to the right user's rows? | `user_id` threaded through all pipeline stages |
+| **Dedup Scoping** | Does dedup check only within a user's data? | Dedup query filtered by `user_id` |
+| **Job Queue Scoping** | Does eval stage only pick up this user's pending jobs? | `v_pending_jobs` query filtered by `user_id` |
+| **Resume Scoping** | Does eval stage load the right user's resume? | Resume query filtered by `user_id` |
+| **Analytics Scoping** | Do analytics RPCs aggregate only this user's data? | RPC functions parameterised by `user_id` |
+| **API Ownership** | Can a user mutate another user's resource by UUID? | RLS enforced via user JWT (not service role) |
+| **Shared Rate Limits** | Can one user's run exhaust LLM quota for all others? | Global concurrency cap + per-user `max_concurrent_evaluations` |
+
+Skip any one of these and users' data mixes or one user degrades another's experience.
+
+---
+
 **6. Authentication, Transport Security, & Consent (Improvements #15 & #17)**
-*   **Authentication Middleware:** Integrate an auth provider (e.g., Supabase Auth, Clerk) into the Next.js middleware. Unauthenticated traffic must redirect to a login page, and all `/api/*` routes—especially `/api/cleanup`—must validate session tokens before execution.
-*   **Transport Security:** Next.js serves HTTP natively and does not terminate TLS. To protect session tokens over the network, enforce HTTPS via a reverse proxy and append `Strict-Transport-Security: max-age=31536000; includeSubDomains` to `next.config.js`.
-*   **Explicit Consent Gate:** The pipeline transmits full resumes to third-party LLMs. Before a user profile is activated, the UI must capture explicit consent for this PII transmission to satisfy the high-severity privacy gap.
 
-**7. Multi-Tenant Schema & RLS (Improvement #18)**
-*   **Schema Extension:** Migrate the candidate profile data from flat files into a new `user_profiles` database table. Append `user_id` and `org_id` foreign keys to the `jobs`, `job_evaluations`, `ats_requirement_matches`, and `resume_versions` tables.
-*   **RLS Policy Cutover:** Remove the `SUPABASE_SERVICE_ROLE_KEY` from the Next.js application. Switch the dashboard to use the authenticated per-user JWT. Author Supabase Row Level Security (RLS) policies that permit candidates to read/write only their own `user_id` rows, and permit `org_admin` users to read rows matching their `org_id`.
+**Authentication Middleware:**
+- Integrate Supabase Auth into the Next.js app. When the owner creates their account via `supabase.auth.signUp()`, their UUID becomes the anchor for all data ownership.
+- Create `dashboard/middleware.ts` using `@supabase/ssr`. The middleware intercepts every request, validates the session cookie, and redirects unauthenticated traffic to `/login`. Matcher must cover all pages AND all `/api/*` routes — especially `/api/cleanup` (bulk DELETE, currently wide open).
+- Create `app/login/page.tsx` — Supabase email/password sign-in form. On success, Supabase sets an `sb-<project>-auth-token` httpOnly cookie automatically.
 
-**8. Multi-Tenant Pipeline Execution & Scheduling**
-*   **Scheduler Integration:** Replace your manual Phase 2.1 CLI executions by building a centralized task scheduler (e.g., Celery, AWS EventBridge).
-*   **Codebase Decoupling:** Refactor the Python entry point (`scripts/openclaw_entrypoint.py`) to query the `user_profiles` table and iterate the fetch-and-evaluate cycle for every active `user_id`, rather than reading from a single local `config/profile.yaml`. 
-*   **Schema Decoupling:** Rename the `pipeline_runs` logging table to support agent-agnostic execution batches. 
+**Transport Security:**
+- Next.js serves HTTP and does not terminate TLS. Add a `headers()` function to `next.config.ts` that appends `Strict-Transport-Security: max-age=31536000; includeSubDomains`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, and a Content-Security-Policy to every response.
+- Add an `nginx` service to `docker-compose.yml` as a TLS-terminating reverse proxy in front of the Next.js container. It handles the HTTPS certificate (Let's Encrypt or a mounted cert) and proxies plaintext to `jha-dashboard:3000`.
 
-**9. Figuring out a notification layer**
-*   **Notification Layer:** OpenClaw delivers run summaries and CSVs via Telegram. You must engineer a replacement delivery system (e.g., SendGrid for email or an in-app alert system) to notify candidates or agencies when new jobs are processed.
+**PII Consent Gate:**
+- The pipeline sends full resume text to third-party LLMs. Before a user's profile is activated, the dashboard must capture explicit consent.
+- In `app/api/resumes/[id]/activate/route.ts`: require `{ consent: true }` in the request body. If missing or false, return 400. Log the consent timestamp to `resume_versions.consent_given_at` (new column).
+- On the frontend (Job Profile page), the Activate button opens a modal with explicit copy: "Your resume will be sent to [LLM provider] for job evaluation. Do you consent?" The API call only fires after the user clicks Confirm.
 
-**10. Agency Analytics Dashboard (B2B2C Extension)**
-*   **Analytics View:** Create a new Next.js Server Component route (e.g., `/org-admin`) restricted to users with the `org_admin` role.
-*   **Funnel Tracking:** Query the `jobs` table, automatically constrained by the `org_admin` RLS policies. Aggregate the `application_stage` column to render a candidate funnel chart tracking activity from `saved` through terminal stages.
+---
+
+**7. Multi-Tenant Schema & Data Isolation (Improvement #18)**
+
+This is the most consequential change. Every table that holds user data must carry a `user_id` so rows can be owned, queried, and protected independently.
+
+**7a. Schema Extension — add `user_id` to all tables**
+
+```sql
+-- All tables get a user_id foreign key
+ALTER TABLE jobs                    ADD COLUMN user_id UUID REFERENCES auth.users(id);
+ALTER TABLE job_evaluations         ADD COLUMN user_id UUID REFERENCES auth.users(id);
+ALTER TABLE ats_requirement_matches ADD COLUMN user_id UUID REFERENCES auth.users(id);
+ALTER TABLE resume_versions         ADD COLUMN user_id UUID REFERENCES auth.users(id);
+ALTER TABLE pipeline_runs           ADD COLUMN user_id UUID REFERENCES auth.users(id);
+ALTER TABLE pipeline_config         ADD COLUMN user_id UUID REFERENCES auth.users(id);
+
+-- Backfill: set all existing rows to the owner's auth UID
+-- (run after creating the owner's Supabase Auth account)
+UPDATE jobs                    SET user_id = '<owner-auth-uuid>' WHERE user_id IS NULL;
+UPDATE job_evaluations         SET user_id = '<owner-auth-uuid>' WHERE user_id IS NULL;
+UPDATE ats_requirement_matches SET user_id = '<owner-auth-uuid>' WHERE user_id IS NULL;
+UPDATE resume_versions         SET user_id = '<owner-auth-uuid>' WHERE user_id IS NULL;
+UPDATE pipeline_runs           SET user_id = '<owner-auth-uuid>' WHERE user_id IS NULL;
+UPDATE pipeline_config         SET user_id = '<owner-auth-uuid>' WHERE user_id IS NULL;
+```
+
+**7b. Fix the UNIQUE constraint on `jobs`**
+
+The current `UNIQUE(listing_link)` constraint means two users cannot both have the same job URL — the second insert fails. The same job posting must be independently evaluable by each user against their own resume.
+
+```sql
+-- Drop the global unique constraint
+ALTER TABLE jobs DROP CONSTRAINT jobs_listing_link_key;
+
+-- Replace with a per-user unique constraint
+ALTER TABLE jobs ADD CONSTRAINT jobs_listing_link_user_unique
+  UNIQUE (listing_link, user_id);
+```
+
+Without this change, User B is silently blocked from fetching any job URL that User A already has. The dedup query must also be scoped (see §8c).
+
+**7c. Fix `pipeline_config` — per-user config rows**
+
+Currently `pipeline_config` has a single set of rows keyed by `('apify', ...)`, `('pipeline', ...)`, `('profile', ...)`. For multi-tenant, each user needs their own config rows.
+
+```sql
+-- Change the unique constraint from key-only to (user_id, key)
+ALTER TABLE pipeline_config DROP CONSTRAINT pipeline_config_pkey;
+ALTER TABLE pipeline_config ADD CONSTRAINT pipeline_config_user_key_unique
+  UNIQUE (user_id, key);
+```
+
+`src/config_loader.py` `load_config(key)` becomes `load_config(key, user_id)` and adds `.eq("user_id", user_id)` to the query. The Settings page in the dashboard reads/writes config rows scoped to `auth.uid()`.
+
+**7d. Enable RLS and author policies**
+
+```sql
+-- Enable RLS on all tables
+ALTER TABLE jobs                    ENABLE ROW LEVEL SECURITY;
+ALTER TABLE job_evaluations         ENABLE ROW LEVEL SECURITY;
+ALTER TABLE ats_requirement_matches ENABLE ROW LEVEL SECURITY;
+ALTER TABLE resume_versions         ENABLE ROW LEVEL SECURITY;
+ALTER TABLE pipeline_runs           ENABLE ROW LEVEL SECURITY;
+ALTER TABLE pipeline_config         ENABLE ROW LEVEL SECURITY;
+
+-- Candidates: read and write only their own rows
+CREATE POLICY jobs_owner ON jobs
+  USING (auth.uid() = user_id)
+  WITH CHECK (auth.uid() = user_id);
+
+-- Repeat for each table above.
+
+-- Org admins: read all rows where org_id matches (phase 2 of multi-tenant, see §10)
+-- CREATE POLICY jobs_org_admin ON jobs
+--   USING (auth.jwt() ->> 'org_id' = org_id::text AND auth.jwt() ->> 'role' = 'org_admin');
+```
+
+**7e. Switch dashboard Supabase client from service role to user JWT**
+
+`dashboard/lib/supabase/server.ts` currently uses `SUPABASE_SERVICE_ROLE_KEY`, which bypasses RLS entirely. After RLS is enabled, switch to the user's session token so policies are enforced:
+
+```ts
+// dashboard/lib/supabase/server.ts
+import { createServerClient } from '@supabase/ssr'
+import { cookies } from 'next/headers'
+
+export async function getSupabaseClient() {
+  const cookieStore = await cookies()
+  return createServerClient(
+    process.env.NEXT_PUBLIC_SUPABASE_URL!,
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,  // anon key, NOT service role
+    { cookies: { getAll: () => cookieStore.getAll(), setAll: ... } }
+  )
+}
+```
+
+The Python pipeline **keeps** `SUPABASE_SERVICE_ROLE_KEY` — it needs to write across user boundaries and must never be subject to RLS. The key difference: the pipeline is responsible for always setting `user_id` correctly on every insert.
+
+**Export routes must also switch.** `/api/jobs/export`, `/api/approved/export`, and `/api/ats-summary/export` currently use the service role key. Once RLS is enabled, these routes must use the user JWT client so each user's export is scoped to their own rows. A service role export route in a multi-tenant deployment means any authenticated user can export all users' job data by hitting the endpoint directly — a silent data exfiltration path.
+
+**7f. Recreate dashboard views to include `user_id`**
+
+All four dashboard views — `v_ranked_jobs`, `v_ats_evaluation_summary`, `v_ats_match_proof`, and `v_all_evaluated_jobs` — must include `user_id` in their SELECT so RLS on the underlying tables propagates correctly through the views. Views in Supabase inherit the RLS of their base tables when `security_invoker = true`. `v_all_evaluated_jobs` (full eval history without `is_latest` filter) is currently absent from the Phase 2.2 migration list; it must be treated identically to the other three views.
+
+```sql
+CREATE OR REPLACE VIEW v_ranked_jobs WITH (security_invoker = true) AS
+  SELECT ..., j.user_id FROM jobs j JOIN job_evaluations e ON ...;
+
+-- Same pattern for v_ats_evaluation_summary, v_ats_match_proof, v_all_evaluated_jobs
+```
+
+**7g. FK constraint bug — `ats_requirement_matches.resume_id ON DELETE RESTRICT`**
+
+This is an existing production bug independent of multi-tenancy. `ats_requirement_matches.resume_id` references `resume_versions` with `ON DELETE RESTRICT`. Attempting to delete any resume that has even one proof row fails with a FK violation — the delete is silently blocked at the DB level. The cascade chain that does work: deleting a `jobs` row cascades to `job_evaluations` and then to `ats_requirement_matches`. But the `resume_id` FK runs across that chain and blocks resume deletion independently.
+
+```sql
+ALTER TABLE ats_requirement_matches
+  DROP CONSTRAINT ats_requirement_matches_resume_id_fkey,
+  ADD CONSTRAINT ats_requirement_matches_resume_id_fkey
+    FOREIGN KEY (resume_id) REFERENCES resume_versions(id)
+    ON DELETE SET NULL;
+```
+
+This migration is additive and safe. It must run before any resume deletion is ever attempted in production. After the change, deleting a resume nullifies `resume_id` on historical proof rows — the proof data is preserved but the resume reference becomes `NULL`.
+
+**7h. IDOR vulnerabilities on API routes**
+
+Three API routes accept a resource ID from the URL and currently perform no ownership check — they trust the caller knows a valid UUID:
+
+- `GET /api/proof/[evaluationId]` — any authenticated user can fetch another user's proof rows by guessing a UUID
+- `PATCH /api/jobs/[id]` — any authenticated user can update another user's `application_stage` or `notes`
+- `DELETE /api/resumes/[id]` and `PATCH /api/resumes/[id]/activate` — same pattern
+
+RLS on the underlying tables fixes this automatically once the dashboard switches from service role key to user JWT (§7e). **These two steps must land together.** Enabling auth without switching the client leaves all IDOR paths open; switching the client without RLS breaks all reads.
+
+**7i. Analytics RPCs are not user-scoped**
+
+The 9 aggregate SQL functions in `add_analytics_rpcs.sql` have no `user_id` parameter and no `WHERE user_id = ...` filter. With multiple tenants, the Analytics page would display merged totals across all users — every user sees everyone's pipeline statistics as their own. Each RPC must be extended with a `p_user_id UUID` parameter and a corresponding `WHERE user_id = p_user_id` clause. The dashboard calls these RPCs passing `auth.uid()`.
+
+**7j. `is_latest` has no DB-level uniqueness guarantee**
+
+`job_evaluations.is_latest` is a boolean flag with no partial unique index. If two pipeline workers for the same user race to mark evaluations for the same job as `is_latest = true`, both rows are committed successfully — the DB does not reject the second write. Dashboard views that join on `is_latest = true` return two rows for the same job: duplicate job cards and inflated counts. Fix:
+
+```sql
+CREATE UNIQUE INDEX CONCURRENTLY job_evaluations_one_latest_per_job
+  ON job_evaluations (job_id, user_id)
+  WHERE is_latest = true;
+```
+
+This index enforces at the DB level that only one `is_latest = true` row can exist per `(job_id, user_id)` pair. The pipeline's existing pattern of setting all other rows to `is_latest = false` before inserting the new latest evaluation continues to work — the index just adds the safety guarantee.
+
+---
+
+**8. Multi-Tenant Pipeline Execution & Data Routing**
+
+This is where data pollution happens if not done correctly. The pipeline must know which user it is running for at every stage, and must never read or write another user's rows.
+
+**8a. `user_profiles` table — the scheduler's source of truth**
+
+```sql
+CREATE TABLE user_profiles (
+  user_id     UUID PRIMARY KEY REFERENCES auth.users(id),
+  is_active   BOOLEAN NOT NULL DEFAULT true,
+  -- Optional: per-user schedule override
+  schedule_cron TEXT,
+  created_at  TIMESTAMPTZ DEFAULT now()
+);
+```
+
+The scheduler queries this table to discover which users should have a pipeline run triggered. One row per tenant.
+
+**8b. Pipeline orchestrator — thread `user_id` through every stage**
+
+`run_full_cycle(config, user_id)` is the new signature. Every sub-stage function receives `user_id` and uses it for both reads and writes:
+
+```
+Scheduler discovers N active users
+  └─ for each user_id:
+       run_full_cycle(config, user_id=uid)
+         ├─ fetch_stage    → Apify run with user's own search config
+         ├─ dedup_stage    → SELECT listing_link WHERE user_id = uid
+         ├─ insert_stage   → INSERT jobs WITH user_id = uid
+         ├─ prefilter_stage→ UPDATE jobs WHERE user_id = uid AND prefilter_decision = 'not_run'
+         ├─ eval_stage     → SELECT resume WHERE user_id = uid AND is_active = true
+         │                 → INSERT job_evaluations WITH user_id = uid
+         │                 → INSERT ats_requirement_matches WITH user_id = uid
+         │                 → INSERT pipeline_runs WITH user_id = uid
+         └─ export_stage   → SELECT v_ranked_jobs WHERE user_id = uid
+```
+
+No stage touches any row except the current user's. Concurrent runs for different users are safe because they write to disjoint `user_id` partitions.
+
+**8c. `v_pending_jobs` is not user-scoped — silent data pollution bug**
+
+In `run_evaluation_stage()`:
+```python
+supabase.table("v_pending_jobs").select("*").order("priority").limit(max_jobs)
+```
+No `user_id` filter. With multiple active users, User A's pipeline picks up User B's pending jobs and evaluates them against User A's resume. The results are written back with User A's `user_id`. User B's jobs are marked `evaluated` or `error` by the wrong pipeline run — silently, with no error raised. Fix: add `.eq("user_id", user_id)` to the pending jobs query and ensure the view itself includes `user_id` in its SELECT.
+
+**8d. Resume loading in the eval stage is not user-scoped**
+
+```python
+supabase.table("resume_versions").select("*").eq("is_active", True).limit(1)
+```
+No `user_id` filter. If two users each have an active resume, this returns whichever the DB returns first — User A's pipeline could evaluate jobs using User B's resume, producing wrong ATS scores with no visible error. Fix: add `.eq("user_id", user_id)` to this query.
+
+**`is_active` deactivation must also be user-scoped.** When a user activates a new resume, the activate route sets `is_active = false` on all other resume versions for that user. The query must be:
+```sql
+UPDATE resume_versions SET is_active = false
+WHERE user_id = <current_user_id> AND id != <new_resume_id>
+```
+Without the `WHERE user_id = ...` clause, activating your own resume would deactivate the active resume of every other user. Verify this filter is in place in `dashboard/app/api/resumes/[id]/activate/route.ts` before multi-tenant goes live.
+
+**8e. Dedup must be scoped per user**
+
+This is the most non-obvious data-pollution vector. The current dedup query:
+```python
+client.table("jobs").select("listing_link").in_("listing_link", batch)
+```
+returns ALL users' jobs. User A's seen URLs would block User B from fetching the same postings. Fix:
+```python
+client.table("jobs").select("listing_link").in_("listing_link", batch).eq("user_id", user_id)
+```
+Now each user's dedup is scoped to their own `jobs` rows. The same job URL can and should exist independently for multiple users.
+
+**`increment_seen_batch` RPC is not user-scoped.** After dedup identifies duplicates, `deduplicator.py` calls:
+```python
+client.rpc("increment_seen_batch", {"p_links": dup_links, "p_now": now}).execute()
+```
+The SQL function behind this RPC updates `seen_count` and `last_seen_at` on `jobs` rows matching `p_links` without any `user_id` filter — it increments seen counts for all users who have that URL, not just the current user. User A's duplicates would bump User B's `seen_count`. Fix: add `p_user_id UUID` parameter to the `increment_seen_batch` RPC function in `schema_dedup_helpers.sql` and add `AND user_id = p_user_id` to the UPDATE WHERE clause. The Python call becomes:
+```python
+client.rpc("increment_seen_batch", {"p_links": dup_links, "p_now": now, "p_user_id": user_id}).execute()
+```
+
+**8f. Config loading must be scoped per user**
+
+```python
+# src/config_loader.py
+def load_config(key: str, user_id: str) -> dict:
+    client.table("pipeline_config")
+        .select("value")
+        .eq("key", key)
+        .eq("user_id", user_id)
+        .single()
+```
+
+**8g. `PIPELINE_USER_ID` env var for the transition period**
+
+During the window between enabling multi-tenant schema and building the full scheduler, set `PIPELINE_USER_ID=<owner-auth-uuid>` in `.env`. The pipeline passes this value as `user_id` to every stage. Single-user runs continue to work exactly as before. When the scheduler is added, `PIPELINE_USER_ID` is retired and replaced by the `user_profiles` query.
+
+**8h. Celery task retry safety — stale `in_progress` rows**
+
+If a Celery worker crashes mid-evaluation (after marking jobs `in_progress` but before completing), Celery retries the task from the top. The retry re-fetches from Apify and re-runs dedup (catches already-inserted jobs), but the stale `in_progress` rows are invisible to `v_pending_jobs` — they are permanently skipped and never evaluated. Fix: at the start of `run_evaluation_stage()`, reset any `in_progress` rows belonging to this user back to `pending` before querying `v_pending_jobs`:
+```python
+supabase.table("jobs").update({"agent_status": "pending"}).eq("user_id", user_id).eq("agent_status", "in_progress").execute()
+```
+
+**8i. LLM API rate limits are shared across all concurrent user pipelines**
+
+All users' pipeline tasks share the same `ANTHROPIC_API_KEY` / `OPENAI_API_KEY`. Ten users each running 5 concurrent LLM evaluations = 50 simultaneous requests under one API key. A large run by one user can rate-limit every other user's concurrent run. The existing `stop_on_quota_error` flag halts the current run but does not prevent other concurrent runs from hitting the same wall. Mitigations:
+- Set `max_concurrent_evaluations` per-user (already in `pipeline_config`) — enforce it strictly via the `asyncio.Semaphore`
+- Add a global semaphore across all user tasks at the scheduler level to cap total simultaneous LLM calls
+- Long-term: per-user API keys stored in `pipeline_config`, loaded at eval stage start
+
+**8j. `phrase_lists.yaml` is a shared global — no per-user pre-filter**
+
+All users' pre-filter (FR-10 sponsorship, FR-11 ITAR, FR-12 clearance) is governed by a single `config/phrase_lists.yaml` file. There is no per-user phrase configuration. For multi-tenant:
+
+- If all tenants share identical eligibility requirements (e.g. everyone needs sponsorship filtering and no one has active clearance), a shared file is acceptable for MVP.
+- If tenants have different eligibility needs (one user requires sponsorship, another does not), phrase lists must move to `pipeline_config` as a `phrase_lists` JSONB row per user.
+- Note: the `descriptionExclusionSearch` field in the Apify `pipeline_config` row serves a similar keyword-exclusion purpose and is already per-user via the config table. It overlaps with `phrase_lists.yaml` for content-based filtering. These two mechanisms should be documented as distinct in scope (Apify-side search filter vs. Python-side post-fetch filter) to avoid confusion. Unifying them into `pipeline_config` long-term is the cleaner path.
+
+Decision required before multi-tenant cutover: accept shared phrase lists (MVP, simpler) or move to per-user `pipeline_config` row (required if tenants have different eligibility profiles).
+
+**8k. Scheduler implementation**
+
+Recommended progression:
+- **Phase 1 (now):** cron + systemd calling `run_pipeline.py --user-id $PIPELINE_USER_ID`. Zero new infra.
+- **Phase 2 (multi-tenant live):** Celery + Redis. One Celery Beat schedule triggers `discover_and_dispatch()` which queries `user_profiles` and enqueues one `run_pipeline_for_user.delay(user_id=uid)` task per active user. Workers run pipelines concurrently, each fully isolated.
+- **Phase 3 (cloud-native):** AWS EventBridge + Lambda or Cloud Scheduler + Cloud Run. Pay-per-run, no infra management.
+
+---
+
+**9. Data Maintenance — Cleanup Must Be User-Scoped**
+
+The Cleanup page (`/api/cleanup`) currently deletes jobs matching a rule without any user filter. Once multi-tenant is live, a cleanup run must only delete the requesting user's rows. The RLS policy on `jobs` enforces this automatically once the dashboard switches to user JWT. No code change needed in the cleanup route itself — the Supabase client's JWT context limits the DELETE scope.
+
+For the Python-side cleanup (if any future scripts prune old rows), they must also filter by `user_id`:
+```python
+client.table("jobs").delete().in_("application_stage", ["rejected", "withdrawn"]).lt("date_added", cutoff).eq("user_id", user_id)
+```
+
+**`pipeline_runs` must be user-scoped for run history**
+
+Without `user_id` on `pipeline_runs`, the Analytics page would aggregate run statistics across all users. Add `user_id` to the table and ensure the analytics RPCs filter by `auth.uid()` (via RLS on the view).
+
+**`pipeline_runs.resume_id ON DELETE SET NULL` — historical run data orphaned**
+
+`pipeline_runs.resume_id` has `ON DELETE SET NULL`. Deleting a resume nullifies `resume_id` on all past pipeline run records — you can no longer tell which resume was active during a historical run, which matters for understanding why a job scored the way it did at the time. Options: (a) keep `ON DELETE SET NULL` but add a `resume_snapshot JSONB` column to `pipeline_runs` that stores the resume name/version at run time; (b) change to `ON DELETE RESTRICT` so resumes with run history cannot be deleted. Option (a) is recommended — it preserves auditability without blocking deletes.
+
+**Performance: missing indexes on high-churn tables**
+
+The `jobs` table has no secondary indexes beyond the PK and the `listing_link` unique constraint. With multiple tenants querying by `user_id`, `prefilter_decision`, `agent_status`, `final_bucket`, `application_stage`, and `source`, every query is a full table scan. Required indexes (all `CONCURRENTLY` to avoid table locks):
+
+```sql
+-- Pipeline reads: dedup, prefilter, eval stage
+CREATE INDEX CONCURRENTLY jobs_user_status_idx
+  ON jobs (user_id, prefilter_decision, agent_status);
+
+-- Dashboard reads: filter by stage, bucket
+CREATE INDEX CONCURRENTLY jobs_user_stage_bucket_idx
+  ON jobs (user_id, application_stage, final_bucket);
+
+-- job_evaluations: most common lookup is by job + is_latest
+CREATE INDEX CONCURRENTLY job_evaluations_job_latest_idx
+  ON job_evaluations (job_id, is_latest);
+
+-- ats_requirement_matches: ProofDrawer loads all rows for one evaluation
+CREATE INDEX CONCURRENTLY ats_proof_eval_idx
+  ON ats_requirement_matches (evaluation_id);
+```
+
+Add these as a dedicated `add_performance_indexes.sql` migration, run after the RLS migrations so the indexes are built on the final schema.
+
+---
+
+**10. Notification Layer**
+
+The pipeline previously delivered run summaries via Telegram (removed with OpenClaw). Replacement:
+
+- **Email via Resend** — after `run_full_cycle()` completes, send a summary email to the user's registered email address: QUALIFIED count, AMBIGUOUS count, DISQUALIFIED count, error count, link to dashboard. One API call per run. No infra.
+- **In-app notification badge** — Supabase Realtime subscription on `pipeline_runs` WHERE `user_id = auth.uid()`. When a new row with `status = 'completed'` appears, show a toast and update a notification badge in the nav. No polling needed.
+- Both can coexist; Resend is the MVP.
+
+User-to-notification mapping: Resend sends to the email on the Supabase Auth user record. For multi-tenant, each user gets their own email. No shared notification channel.
+
+---
+
+**11. Agency Analytics Dashboard (B2B2C Extension)**
+
+Depends on: multi-tenant schema (#7) + RLS + `org_id` concept.
+
+**org_id — the agency layer**
+
+An agency manages multiple candidates. Each candidate's rows carry both `user_id` (the candidate) and `org_id` (the agency). Agency admins have a JWT claim `role = org_admin` and an `org_id`.
+
+```sql
+ALTER TABLE jobs     ADD COLUMN org_id UUID;
+ALTER TABLE resume_versions ADD COLUMN org_id UUID;
+-- Etc.
+
+-- Org admin RLS policy: see all rows where org_id matches
+CREATE POLICY jobs_org_admin ON jobs
+  USING (
+    (auth.jwt() ->> 'role') = 'org_admin'
+    AND org_id = (auth.jwt() ->> 'org_id')::uuid
+  );
+```
+
+**`/org-admin` route**
+
+New Next.js Server Component route, accessible only to `org_admin` JWT role. Middleware must check the role claim and redirect non-admins. Queries the `jobs` table (constrained by `org_id` via RLS) and renders:
+- Candidate funnel chart: count of jobs per `application_stage` per candidate
+- Pipeline activity timeline per candidate
+- Aggregate QUALIFIED/AMBIGUOUS/DISQUALIFIED breakdown across the org
+
+Uses the existing `add_analytics_rpcs.sql` aggregate functions, extended with an `org_id` parameter.
+
+---
+
+## Migration Run Order (Phase 2.2)
+
+Apply in Supabase SQL editor in this order:
+
+1. `fix_resume_fk_restrict.sql` — change `ats_requirement_matches.resume_id` FK from `ON DELETE RESTRICT` to `ON DELETE SET NULL` (production bug fix; safe to run immediately, before any other Phase 2.2 changes)
+2. `add_user_id_columns.sql` — add `user_id` to all tables (jobs, job_evaluations, ats_requirement_matches, resume_versions, pipeline_runs, pipeline_config); backfill owner UUID
+3. `fix_listing_link_unique.sql` — drop global `UNIQUE(listing_link)`, add `UNIQUE(listing_link, user_id)`
+4. `fix_pipeline_config_unique.sql` — change `pipeline_config` PK/unique from `key`-only to `(user_id, key)` (breaking change — requires backfill in step 2 first)
+5. `add_consent_column.sql` — add `consent_given_at TIMESTAMPTZ` to `resume_versions`
+6. `enable_rls_policies.sql` — enable RLS + create policies for jobs, job_evaluations, ats_requirement_matches, resume_versions, pipeline_runs, pipeline_config
+7. `update_views_security_invoker.sql` — recreate all four dashboard views (`v_ranked_jobs`, `v_ats_evaluation_summary`, `v_ats_match_proof`, `v_all_evaluated_jobs`) with `security_invoker = true`; add `user_id` to SELECT on all views
+8. `update_analytics_rpcs_user_scoped.sql` — add `p_user_id UUID` parameter + `WHERE user_id = p_user_id` to all 9 analytics RPC functions
+9. `update_pending_jobs_view_user_id.sql` — add `user_id` to `v_pending_jobs` SELECT so eval stage can filter by it
+10. `update_dedup_rpc_user_scoped.sql` — add `p_user_id UUID` to `increment_seen_batch` RPC + `AND user_id = p_user_id` to its UPDATE clause
+11. `add_is_latest_unique_index.sql` — `CREATE UNIQUE INDEX CONCURRENTLY` on `job_evaluations (job_id, user_id) WHERE is_latest = true`
+12. `add_user_profiles.sql` — create `user_profiles` scheduler table
+13. `add_performance_indexes.sql` — secondary indexes on `jobs` and `job_evaluations` for multi-tenant query performance
+14. `add_org_id_columns.sql` — add `org_id` to relevant tables (defer until agency feature)
+
+---
+
+## Build Order
+
+```
+Immediate (pre-Phase 2.2, safe to run now)
+        Fix resume FK RESTRICT → SET NULL           [fix_resume_fk_restrict.sql, 0.5 day]
+        Add is_latest partial unique index          [add_is_latest_unique_index.sql, 0.5 day]
+
+Week 1  Prompt Caching (#1)                        [src/llm/llm_client.py, 1 day]
+        Security headers + HSTS (#17)               [next.config.ts + nginx, 0.5 day]
+        Auth middleware + login page (#15 auth)     [Next.js middleware + /login, 2–3 days]
+
+Week 2  PII consent gate (#15 consent)              [activate route + modal, 1 day]
+        Schema migrations 2–5 + backfill            [SQL, 1 day]
+        Enable RLS + policies                       [SQL, 1 day]
+        Recreate all four views (security_invoker)  [SQL, 0.5 day]
+        Update analytics RPCs to user-scoped        [SQL, 0.5 day]
+        Update v_pending_jobs to include user_id    [SQL, 0.5 day]
+        Update increment_seen_batch RPC             [SQL, 0.5 day]
+        Switch dashboard client to user JWT         [lib/supabase/server.ts, 1 day]
+        Switch export routes to user JWT            [api/*/export/route.ts, 0.5 day]
+        *** IDOR paths closed here — auth + client switch land together ***
+
+Week 3  Thread user_id through Python pipeline      [inserter, deduplicator, orchestrator, 2 days]
+        Scope dedup query + increment_seen_batch    [deduplicator.py, 0.5 day]
+        Scope v_pending_jobs + resume queries       [pipeline_orchestrator.py, 0.5 day]
+        Fix is_active deactivation in activate route[api/resumes/[id]/activate, 0.5 day]
+        Fix pipeline_config loading                 [config_loader.py, 0.5 day]
+        Add stale in_progress reset on task start   [pipeline_orchestrator.py, 0.5 day]
+        Add PIPELINE_USER_ID to .env                [0.5 day]
+        Add performance indexes                     [add_performance_indexes.sql, 0.5 day]
+
+Week 4  user_profiles table + Celery scheduler      [2–3 days]
+        Global LLM concurrency cap in scheduler     [1 day]
+        Phrase lists decision: shared or per-user   [0.5 day to decide + implement if per-user]
+        Notification layer — Resend email           [2 days]
+        In-app notification badge (Realtime)        [1 day]
+
+Week 5  /org-admin route + org_id schema            [2–3 days]
+        Agency funnel chart                         [2 days]
+```
