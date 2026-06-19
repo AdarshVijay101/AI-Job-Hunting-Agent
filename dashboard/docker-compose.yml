@@ -11,3 +11,19 @@ services:
     environment:
       - SUPABASE_URL=${SUPABASE_URL}
       - SUPABASE_SERVICE_ROLE_KEY=${SUPABASE_SERVICE_ROLE_KEY}
+
+  # TLS-terminating reverse proxy. Enable with: docker-compose --profile prod up
+  # Requires ./nginx/certs/cert.pem and ./nginx/certs/key.pem to be present.
+  nginx:
+    profiles: ["prod"]
+    image: nginx:alpine
+    container_name: jha-nginx
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./nginx/certs:/etc/nginx/certs:ro
+    depends_on:
+      - dashboard
