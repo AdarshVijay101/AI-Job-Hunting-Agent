@@ -26,10 +26,7 @@ export async function PATCH(
     resume_text,
   }).eq('id', id).select().single()
 
-  if (error) {
-    console.error('[PATCH /api/resumes] Supabase error:', error)
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
-  }
+  if (error) return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
   return NextResponse.json(data)
 }
 

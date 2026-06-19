@@ -105,7 +105,7 @@ job-hunt-agent/
 │       ├── inserter.py                  # bulk insert into jobs table
 │       └── pre_filter.py               # FR-10/11/12 phrase matching rules
 ├── config/
-│   ├── agent.yaml                       # Apify actor config + run_input (actor_id is a constant in apify_client.py)
+│   ├── agent.yaml                       # Apify actor config + run_input (legacy; actor_id now lives in pipeline_config DB row)
 │   ├── profile.yaml                     # legacy — eligibility flags now live in pipeline_config DB table (key='profile')
 │   └── phrase_lists.yaml               # curated phrase lists for FR-10/11/12 (still file-based)
 ├── scripts/
@@ -141,14 +141,15 @@ job-hunt-agent/
 │   ├── add_work_authorization.sql        # work_authorization JSONB column on resume_versions
 │   ├── add_relocation_notes.sql          # relocation_preference + relocation_notes on resume_versions
 │   ├── update_pending_jobs_view_priority.sql # adds priority column (pass=0, ambiguous=1) to v_pending_jobs
-│   ├── add_resume_structured_fields.sql     # adds structured fields (name, email, linkedin, etc.) to resume_versions
+│   ├── add_resume_structured_fields.sql     # adds relocation/work-auth structured fields to resume_versions (PII columns later dropped)
 │   ├── add_all_evaluated_jobs_view.sql      # v_all_evaluated_jobs — full eval history (no is_latest filter)
 │   ├── rename_views.sql                     # rename openclaw_* views/tables to pipeline_runs, v_pending_jobs, v_ranked_jobs, v_all_evaluated_jobs
 │   ├── add_application_stage.sql            # application_stage column on jobs (7 values: saved/applied/interviewing/offered/rejected/withdrawn/not_applied)
 │   ├── update_ranked_jobs_view.sql          # add application_stage to v_ranked_jobs
 │   ├── update_ats_summary_view.sql          # add application_stage + notes to v_ats_evaluation_summary
 │   ├── add_pipeline_config.sql              # pipeline_config table (key/value JSONB); seeds apify, pipeline, profile rows
-│   └── add_analytics_rpcs.sql              # 9 aggregate SQL functions for the Analytics page (no raw rows fetched)
+│   ├── add_analytics_rpcs.sql              # 9 aggregate SQL functions for the Analytics page (no raw rows fetched)
+│   └── drop_resume_pii_columns.sql         # drops first_name, last_name, phone, email, linkedin_url, github_url from resume_versions
 ├── docs/
 │   └── bhargav_handoff/                 # 12 Team 2 handoff docs (architecture, schema, runbook, etc.)
 ├── dashboard/                           # Next.js dashboard (see dashboard/README.md)
@@ -157,7 +158,7 @@ job-hunt-agent/
 └── CLAUDE.md
 ```
 
-**Migration order:** `schema_preprocessing.sql` → `schema_dedup_helpers.sql` → `schema_openclaw_processing.sql` → `add_ats_requirement_matches.sql` → `add_ats_match_proof_view.sql` → `add_ats_dashboard_summary_view.sql` → `add_work_authorization.sql` → `add_relocation_notes.sql` → `update_pending_jobs_view_priority.sql` → `add_resume_structured_fields.sql` → `add_all_evaluated_jobs_view.sql` → `rename_views.sql` → `add_application_stage.sql` → `update_ranked_jobs_view.sql` → `update_ats_summary_view.sql` → `add_pipeline_config.sql` → `add_analytics_rpcs.sql`
+**Migration order:** `schema_preprocessing.sql` → `schema_dedup_helpers.sql` → `schema_openclaw_processing.sql` → `add_ats_requirement_matches.sql` → `add_ats_match_proof_view.sql` → `add_ats_dashboard_summary_view.sql` → `add_work_authorization.sql` → `add_relocation_notes.sql` → `update_pending_jobs_view_priority.sql` → `add_resume_structured_fields.sql` → `add_all_evaluated_jobs_view.sql` → `rename_views.sql` → `add_application_stage.sql` → `update_ranked_jobs_view.sql` → `update_ats_summary_view.sql` → `add_pipeline_config.sql` → `add_analytics_rpcs.sql` → `drop_resume_pii_columns.sql`
 
 ## Database Schema
 
