@@ -1,6 +1,6 @@
 -- Job Harvest Agent — OpenClaw Side
--- Tables: openclaw_agent_runs, job_evaluations
--- View: v_openclaw_ranked_jobs
+-- Tables: pipeline_runs, job_evaluations
+-- View: v_ranked_jobs
 -- Run this AFTER schema_your_side.sql is set up.
 -- Add any additional tables you need below without touching the jobs table.
 
@@ -10,7 +10,7 @@ create type agent_run_status_type as enum ('started', 'completed', 'failed');
 
 -- OpenClaw agent runs
 -- One row per evaluation batch. Used for run-level observability.
-create table openclaw_agent_runs (
+create table pipeline_runs (
     id                  uuid primary key default gen_random_uuid(),
     run_type            agent_run_type not null default 'scheduled',
     model_name          text,
@@ -36,7 +36,7 @@ create table job_evaluations (
     id                          uuid primary key default gen_random_uuid(),
     job_id                      uuid not null references jobs(id) on delete cascade,
     resume_id                   uuid references resume_versions(id) on delete set null,
-    agent_run_id                uuid references openclaw_agent_runs(id) on delete set null,
+    agent_run_id                uuid references pipeline_runs(id) on delete set null,
     model_name                  text,
     ats_score                   numeric(5,2) not null check (ats_score >= 0 and ats_score <= 100),
     decision                    final_bucket_type not null,
@@ -63,8 +63,8 @@ create table job_evaluations (
     evaluated_at                timestamptz not null default now()
 );
 
--- Ranked results view: post-evaluation dashboard and notification
-create or replace view v_openclaw_ranked_jobs as
+-- Ranked results view: post-evaluation dashboard
+create or replace view v_ranked_jobs as
 select
     j.id                        as job_id,
     j.source,

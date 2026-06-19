@@ -80,17 +80,17 @@ ATS_DECISION_MODE=practical     # practical | strict | aggressive
 Run in order in the Supabase SQL editor:
 
 ```
-sql_migrations/schema_preprocessing.sql           # jobs, resume_versions, v_openclaw_pending_jobs
+sql_migrations/schema_preprocessing.sql           # jobs, resume_versions, v_pending_jobs
 sql_migrations/schema_dedup_helpers.sql           # increment_seen_batch() RPC
-sql_migrations/schema_openclaw_processing.sql     # job_evaluations, openclaw_agent_runs, v_openclaw_ranked_jobs
+sql_migrations/schema_openclaw_processing.sql     # job_evaluations, pipeline_runs, v_ranked_jobs
 sql_migrations/add_ats_requirement_matches.sql    # proof layer table
 sql_migrations/add_ats_match_proof_view.sql       # v_ats_match_proof view
 sql_migrations/add_ats_dashboard_summary_view.sql # v_ats_evaluation_summary view
 sql_migrations/add_work_authorization.sql         # work_authorization JSONB on resume_versions
 sql_migrations/add_relocation_notes.sql           # relocation_preference + relocation_notes on resume_versions
-sql_migrations/update_pending_jobs_view_priority.sql # priority column on v_openclaw_pending_jobs
+sql_migrations/update_pending_jobs_view_priority.sql # priority column on v_pending_jobs
 sql_migrations/add_resume_structured_fields.sql   # structured fields (name, email, linkedin, etc.) on resume_versions
-sql_migrations/add_all_evaluated_jobs_view.sql    # v_openclaw_all_evaluated_jobs — full eval history per job
+sql_migrations/add_all_evaluated_jobs_view.sql    # v_all_evaluated_jobs — full eval history per job
 ```
 
 ---
@@ -155,7 +155,7 @@ A read-only Next.js dashboard in `dashboard/`. Consumes three Supabase views:
 
 | View | Dashboard page |
 |---|---|
-| `v_openclaw_ranked_jobs` | Approved Jobs |
+| `v_ranked_jobs` | Approved Jobs |
 | `v_ats_evaluation_summary` | ATS Summary |
 | `v_ats_match_proof` | Proof Drawer (per-requirement evidence) |
 

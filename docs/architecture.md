@@ -62,4 +62,4 @@ The Python engine takes the validated JSON, applies the `ATS_DECISION_MODE` logi
 PostgreSQL via Supabase acts as the final storage layer. It maintains relational integrity between the job, the resume version, the evaluation metadata, and the granular proof rows.
 
 ### Views (Dashboard Contract)
-The Supabase views (`v_openclaw_ranked_jobs`, `v_ats_evaluation_summary`, `v_ats_match_proof`) are read-only projection layers. They pre-join all necessary tables so the dashboard frontend can remain completely unaware of backend complexities.
+The Supabase views (`v_ranked_jobs`, `v_ats_evaluation_summary`, `v_ats_match_proof`) are read-only projection layers. They pre-join all necessary tables so the dashboard frontend can remain completely unaware of backend complexities.

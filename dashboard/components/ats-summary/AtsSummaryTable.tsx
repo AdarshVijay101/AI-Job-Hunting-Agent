@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useMemo, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { useRouter, usePathname } from 'next/navigation'
 import { ChevronUp, ChevronDown, ChevronsUpDown, ExternalLink, Download } from 'lucide-react'
 import { Badge } from '@/components/ui/Badge'
@@ -8,20 +8,18 @@ import { EmptyState } from '@/components/ui/EmptyState'
 import { Pagination } from '@/components/ui/Pagination'
 import { DateRangePicker } from '@/components/ui/DateRangePicker'
 import { ProofDrawer } from '@/components/proof/ProofDrawer'
-import {
-  filterAtsSummaryRows,
-  sortAtsSummaryRows,
-  type AtsSummaryRow,
-  type AtsSummaryFilters,
-  type AtsSummarySortColumn,
-  type SortDir,
-} from '@/lib/utils/ats-summary'
+import { getStageStyle } from '@/lib/ui/status-styles'
 import { formatScore, formatDate, formatDateIso } from '@/lib/utils/transforms'
-import { exportToCsv } from '@/lib/utils/export'
+import type { AtsSummaryRow, AtsSummaryFilters, AtsSummarySortColumn, SortDir } from '@/lib/utils/ats-summary'
 
 interface Props {
   rows: AtsSummaryRow[]
+  total: number
   initialFilters?: AtsSummaryFilters
+  initialPage?: number
+  initialPageSize?: number
+  initialSort?: AtsSummarySortColumn
+  initialDir?: SortDir
 }
 
 const COLUMNS: { key: AtsSummarySortColumn | null; label: string }[] = [
@@ -30,6 +28,7 @@ const COLUMNS: { key: AtsSummarySortColumn | null; label: string }[] = [
   { key: null,           label: 'Resume'       },
   { key: 'ats_score',    label: 'Score'        },
   { key: 'decision',     label: 'Decision'     },
+  { key: null,           label: 'Stage'        },
   { key: 'proof_rows',   label: 'Requirements' },
   { key: 'matched_rows', label: 'Met'          },
   { key: 'missing_rows', label: 'Gaps'         },
@@ -38,13 +37,7 @@ const COLUMNS: { key: AtsSummarySortColumn | null; label: string }[] = [
   { key: 'evaluated_at', label: 'Evaluated'    },
 ]
 
-function SortIcon({
-  column, sortCol, sortDir,
-}: {
-  column: AtsSummarySortColumn | null
-  sortCol: AtsSummarySortColumn
-  sortDir: SortDir
-}) {
+function SortIcon({ column, sortCol, sortDir }: { column: AtsSummarySortColumn | null; sortCol: AtsSummarySortColumn; sortDir: SortDir }) {
   if (!column) return null
   if (column !== sortCol) return <ChevronsUpDown size={12} className="text-zinc-400 dark:text-zinc-600" />
   return sortDir === 'asc'
@@ -52,68 +45,92 @@ function SortIcon({
     : <ChevronDown size={12} className="text-indigo-500 dark:text-indigo-400" />
 }
 
-export function AtsSummaryTable({ rows, initialFilters = {} }: Props) {
+export function AtsSummaryTable({
+  rows,
+  total,
+  initialFilters = {},
+  initialPage = 1,
+  initialPageSize = 25,
+  initialSort = 'evaluated_at',
+  initialDir = 'desc',
+}: Props) {
   const router   = useRouter()
   const pathname = usePathname()
+
   const [filters, setFilters]       = useState<AtsSummaryFilters>(initialFilters)
-  const [page, setPage]             = useState(1)
-  const [pageSize, setPageSize]     = useState(20)
-  const [selectedId, setSelectedId] = useState<string | null>(null)
-  const [sortCol, setSortCol]       = useState<AtsSummarySortColumn>('evaluated_at')
-  const [sortDir, setSortDir]       = useState<SortDir>('desc')
+  const [searchText, setSearchText] = useState(initialFilters.search ?? '')
+  const [page, setPage]             = useState(initialPage)
+  const [pageSize, setPageSize]     = useState(initialPageSize)
+  const [selectedId, setSelectedId]   = useState<string | null>(null)
+  const [selectedNotes, setSelectedNotes] = useState<string | null>(null)
+  const [sortCol, setSortCol]       = useState<AtsSummarySortColumn>(initialSort)
+  const [sortDir, setSortDir]       = useState<SortDir>(initialDir)
+  const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
-  const filtered = useMemo(() => {
-    const f = filterAtsSummaryRows(rows, filters)
-    return sortAtsSummaryRows(f, sortCol, sortDir)
-  }, [rows, filters, sortCol, sortDir])
-
-  const paginated = useMemo(
-    () => filtered.slice((page - 1) * pageSize, page * pageSize),
-    [filtered, page, pageSize]
-  )
-
-  useEffect(() => {
-    const p = new URLSearchParams()
-    if (filters.search)   p.set('search',   filters.search)
-    if (filters.decision) p.set('decision', filters.decision)
-    if (filters.dateFrom) p.set('from',     filters.dateFrom)
-    if (filters.dateTo)   p.set('to',       filters.dateTo)
-    const qs = p.toString()
+  function pushUrl(f: AtsSummaryFilters, p: number, ps: number, sc: AtsSummarySortColumn, sd: SortDir) {
+    const params = new URLSearchParams()
+    if (f.search)   params.set('search',    f.search)
+    if (f.decision) params.set('decision',  f.decision)
+    if (f.dateFrom) params.set('from',      f.dateFrom)
+    if (f.dateTo)   params.set('to',        f.dateTo)
+    if (p > 1)      params.set('page',      String(p))
+    if (ps !== 25)  params.set('page_size', String(ps))
+    if (sc !== 'evaluated_at') params.set('sort', sc)
+    if (sd !== 'desc')         params.set('dir',  sd)
+    const qs = params.toString()
     router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false })
-  }, [filters, pathname, router])
+  }
 
   function updateFilters(updater: (f: AtsSummaryFilters) => AtsSummaryFilters) {
-    setFilters(updater)
+    const next = updater(filters)
+    setFilters(next)
+    pushUrl(next, 1, pageSize, sortCol, sortDir)
     setPage(1)
+  }
+
+  function handleSearchChange(value: string) {
+    setSearchText(value)
+    if (debounceRef.current) clearTimeout(debounceRef.current)
+    debounceRef.current = setTimeout(() => {
+      const next = { ...filters, search: value || undefined }
+      setFilters(next)
+      pushUrl(next, 1, pageSize, sortCol, sortDir)
+      setPage(1)
+    }, 300)
   }
 
   function handleSort(col: AtsSummarySortColumn | null) {
     if (!col) return
-    if (col === sortCol) setSortDir(d => d === 'asc' ? 'desc' : 'asc')
-    else { setSortCol(col); setSortDir('desc') }
+    const nextDir: SortDir = col === sortCol && sortDir === 'desc' ? 'asc' : 'desc'
+    setSortCol(col)
+    setSortDir(nextDir)
+    pushUrl(filters, 1, pageSize, col, nextDir)
     setPage(1)
   }
 
-  function handleRowClick(row: AtsSummaryRow) {
-    setSelectedId(prev => prev === row.evaluation_id ? null : row.evaluation_id)
+  function handlePage(p: number) {
+    setPage(p)
+    pushUrl(filters, p, pageSize, sortCol, sortDir)
+  }
+
+  function handlePageSize(ps: number) {
+    setPageSize(ps)
+    pushUrl(filters, 1, ps, sortCol, sortDir)
+    setPage(1)
   }
 
   function handleExport() {
-    exportToCsv(filtered, [
-      { header: 'Company',          value: r => r.company_name ?? '' },
-      { header: 'Role',             value: r => r.job_title ?? '' },
-      { header: 'Resume',           value: r => r.resume_name ?? '' },
-      { header: 'Score',            value: r => r.ats_score != null ? r.ats_score.toString() : '' },
-      { header: 'Decision',         value: r => r.decision ?? '' },
-      { header: 'Requirements',     value: r => r.proof_rows.toString() },
-      { header: 'Met',              value: r => r.matched_rows.toString() },
-      { header: 'Gaps',             value: r => r.missing_rows.toString() },
-      { header: 'Hard Gate Failed', value: r => r.hard_gate_failed_rows.toString() },
-      { header: 'Model',            value: r => r.model_name ?? '' },
-      { header: 'Evaluated',        value: r => formatDateIso(r.evaluated_at) },
-      { header: 'Link',             value: r => r.listing_link ?? '' },
-    ], 'ats-summary.csv')
+    const params = new URLSearchParams()
+    if (filters.search)   params.set('search',   filters.search)
+    if (filters.decision) params.set('decision', filters.decision)
+    if (filters.dateFrom) params.set('from',     filters.dateFrom)
+    if (filters.dateTo)   params.set('to',       filters.dateTo)
+    params.set('sort', sortCol)
+    params.set('dir', sortDir)
+    window.location.href = `/api/ats-summary/export?${params.toString()}`
   }
+
+  useEffect(() => { setSearchText(filters.search ?? '') }, [filters.search])
 
   const hasFilters = !!(filters.search || filters.decision || filters.dateFrom || filters.dateTo)
 
@@ -121,24 +138,21 @@ export function AtsSummaryTable({ rows, initialFilters = {} }: Props) {
 
   return (
     <>
-      <ProofDrawer
-        evaluationId={selectedId}
-        onClose={() => setSelectedId(null)}
-      />
+      <ProofDrawer evaluationId={selectedId} notes={selectedNotes} onClose={() => { setSelectedId(null); setSelectedNotes(null) }} />
 
       {/* Filter toolbar */}
       <div className="mb-4 flex flex-wrap items-center gap-2">
         <input
           type="text"
           placeholder="Company / Role…"
-          value={filters.search ?? ''}
-          onChange={e => updateFilters(f => ({ ...f, search: e.target.value }))}
+          value={searchText}
+          onChange={e => handleSearchChange(e.target.value)}
           className={inputCls}
         />
 
         <select
           value={filters.decision ?? ''}
-          onChange={e => updateFilters(f => ({ ...f, decision: e.target.value }))}
+          onChange={e => updateFilters(f => ({ ...f, decision: e.target.value || undefined }))}
           className={inputCls}
         >
           <option value="">All decisions</option>
@@ -151,12 +165,17 @@ export function AtsSummaryTable({ rows, initialFilters = {} }: Props) {
           label="Evaluated"
           from={filters.dateFrom}
           to={filters.dateTo}
-          onChange={(from, to) => updateFilters(f => ({ ...f, dateFrom: from, dateTo: to }))}
+          onChange={(from, to) => updateFilters(f => ({ ...f, dateFrom: from || undefined, dateTo: to || undefined }))}
         />
 
         {hasFilters && (
           <button
-            onClick={() => { setFilters({}); setPage(1) }}
+            onClick={() => {
+              setFilters({})
+              setSearchText('')
+              setPage(1)
+              pushUrl({}, 1, pageSize, sortCol, sortDir)
+            }}
             className="h-7 rounded border border-gray-300 bg-white px-2 text-xs text-zinc-500 hover:text-zinc-900 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-400 dark:hover:text-zinc-100 transition-colors"
           >
             Clear
@@ -164,12 +183,10 @@ export function AtsSummaryTable({ rows, initialFilters = {} }: Props) {
         )}
 
         <div className="ml-auto flex items-center gap-2">
-          <span className="text-xs text-zinc-500">
-            {filtered.length} evaluation{filtered.length !== 1 ? 's' : ''}
-          </span>
+          <span className="text-xs text-zinc-500">{total} evaluation{total !== 1 ? 's' : ''}</span>
           <button
             onClick={handleExport}
-            disabled={filtered.length === 0}
+            disabled={total === 0}
             className="flex items-center gap-1 h-7 rounded border border-gray-300 bg-white px-2 text-xs text-zinc-500 hover:text-zinc-900 disabled:opacity-40 disabled:cursor-not-allowed dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-400 dark:hover:text-zinc-100 transition-colors"
           >
             <Download size={11} /> Export
@@ -178,11 +195,11 @@ export function AtsSummaryTable({ rows, initialFilters = {} }: Props) {
       </div>
 
       {/* Table */}
-      {filtered.length === 0 ? (
+      {rows.length === 0 ? (
         <EmptyState title={hasFilters ? 'No evaluations match these filters' : 'No evaluations yet'} />
       ) : (
         <>
-          <div className="rounded-lg border border-gray-200 dark:border-zinc-800 bg-white dark:bg-zinc-900/50 overflow-hidden">
+          <div className="rounded-lg border border-gray-200 dark:border-zinc-800 bg-white dark:bg-zinc-900/50 overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b border-gray-200 dark:border-zinc-800">
@@ -201,10 +218,14 @@ export function AtsSummaryTable({ rows, initialFilters = {} }: Props) {
                 </tr>
               </thead>
               <tbody>
-                {paginated.map(row => (
+                {rows.map(row => (
                   <tr
                     key={row.evaluation_id}
-                    onClick={() => handleRowClick(row)}
+                    onClick={() => {
+                      const next = selectedId === row.evaluation_id ? null : row.evaluation_id
+                      setSelectedId(next)
+                      setSelectedNotes(next ? (row.notes ?? null) : null)
+                    }}
                     className={`cursor-pointer border-b border-gray-200/50 dark:border-zinc-800/50 last:border-0 transition-colors ${
                       selectedId === row.evaluation_id
                         ? 'bg-gray-100 dark:bg-zinc-800/60'
@@ -230,6 +251,11 @@ export function AtsSummaryTable({ rows, initialFilters = {} }: Props) {
                     <td className="px-4 py-3 text-xs text-zinc-500 dark:text-zinc-400">{row.resume_name ?? '—'}</td>
                     <td className="px-4 py-3 text-xs tabular-nums text-zinc-700 dark:text-zinc-200">{formatScore(row.ats_score)}</td>
                     <td className="px-4 py-3"><Badge value={row.decision ?? ''} /></td>
+                    <td className="px-4 py-3">
+                      <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium ${getStageStyle(row.application_stage)}`}>
+                        {row.application_stage.replace('_', ' ')}
+                      </span>
+                    </td>
                     <td className="px-4 py-3 text-xs tabular-nums text-zinc-500 dark:text-zinc-400">{row.proof_rows}</td>
                     <td className="px-4 py-3 text-xs tabular-nums text-green-600 dark:text-green-400">{row.matched_rows}</td>
                     <td className="px-4 py-3 text-xs tabular-nums text-amber-600 dark:text-amber-400">{row.missing_rows}</td>
@@ -247,13 +273,7 @@ export function AtsSummaryTable({ rows, initialFilters = {} }: Props) {
               </tbody>
             </table>
           </div>
-          <Pagination
-            total={filtered.length}
-            page={page}
-            pageSize={pageSize}
-            onPage={setPage}
-            onPageSize={setPageSize}
-          />
+          <Pagination total={total} page={page} pageSize={pageSize} onPage={handlePage} onPageSize={handlePageSize} />
         </>
       )}
     </>

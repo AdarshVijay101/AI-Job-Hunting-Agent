@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 import { getSupabaseClient } from '@/lib/supabase/server'
 
-type Rule = 'pending' | 'disqualified' | 'skipped' | 'error'
+type Rule = 'pending' | 'disqualified' | 'skipped' | 'error' | 'terminal'
 
 function cutoffDate(days: number): string {
   const d = new Date()
@@ -17,7 +17,7 @@ export async function DELETE(req: Request) {
     return NextResponse.json({ error: 'Invalid rule or days' }, { status: 400 })
   }
 
-  const VALID_RULES: Rule[] = ['pending', 'disqualified', 'skipped', 'error']
+  const VALID_RULES: Rule[] = ['pending', 'disqualified', 'skipped', 'error', 'terminal']
   if (!VALID_RULES.includes(rule)) {
     return NextResponse.json({ error: 'Unknown rule' }, { status: 400 })
   }
@@ -36,12 +36,14 @@ export async function DELETE(req: Request) {
       query = query.eq('agent_status', 'skipped').lte('date_added', cutoff)
     } else if (rule === 'error') {
       query = query.eq('agent_status', 'error').lte('date_added', cutoff)
+    } else if (rule === 'terminal') {
+      query = query.in('application_stage', ['rejected', 'withdrawn', 'not_applied']).lte('date_added', cutoff)
     }
 
     const { count, error } = await query
-    if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+    if (error) return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
     return NextResponse.json({ deleted: count ?? 0 })
-  } catch (e) {
-    return NextResponse.json({ error: String(e) }, { status: 500 })
+  } catch {
+    return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
   }
 }

@@ -19,17 +19,17 @@ Each phase is independently testable before moving to the next. Rollback = rever
 
 ## Phase 1 — Supabase DB Setup
 
-**Goal:** Get `jobs`, `resume_versions`, and `v_openclaw_pending_jobs` live in Supabase.
+**Goal:** Get `jobs`, `resume_versions`, and `v_pending_jobs` live in Supabase.
 
 **Steps:**
 1. Create a new Supabase project
 2. Run `sql_migrations/schema_preprocessing.sql` in the Supabase SQL editor
 3. Verify enums created: `prefilter_decision_type`, `agent_status_type`, `final_bucket_type`
 4. Verify tables exist: `jobs`, `resume_versions`
-5. Verify view exists: `v_openclaw_pending_jobs`
+5. Verify view exists: `v_pending_jobs`
 6. Copy `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` into a local `.env` file (gitignored)
 
-**Done when:** You can `SELECT * FROM jobs` and `SELECT * FROM v_openclaw_pending_jobs` without errors.
+**Done when:** You can `SELECT * FROM jobs` and `SELECT * FROM v_pending_jobs` without errors.
 
 ---
 
@@ -207,13 +207,13 @@ Each rule writes to `prefilter_reasons` (JSONB array):
 4. A clean job → `pass`, `pending`
 5. A job with `"sponsorship considered"` → no discard (false-positive check)
 
-**Done when:** `SELECT prefilter_decision, agent_status, final_bucket, prefilter_reasons FROM jobs` shows correct values for each test case. `v_openclaw_pending_jobs` returns only `pass` and `ambiguous` rows.
+**Done when:** `SELECT prefilter_decision, agent_status, final_bucket, prefilter_reasons FROM jobs` shows correct values for each test case. `v_pending_jobs` returns only `pass` and `ambiguous` rows.
 
 ---
 
 ## End State After Phase 5
 
-OpenClaw (Team 2) can begin their work. The `v_openclaw_pending_jobs` view is populated with scored, pre-filtered rows ready for agent evaluation.
+OpenClaw (Team 2) can begin their work. The `v_pending_jobs` view is populated with scored, pre-filtered rows ready for agent evaluation.
 
 ---
 
@@ -251,7 +251,7 @@ Invoke when: a phase's test cases are failing and the root cause isn't obvious.
 
 ### `/security-review` — use before handing off to Team 2
 
-Before `v_openclaw_pending_jobs` is shared with the OpenClaw team, run `/security-review` to verify that credentials (Supabase keys, Apify token) are handled correctly via env vars and that no secrets are committed.
+Before `v_pending_jobs` is shared with the OpenClaw team, run `/security-review` to verify that credentials (Supabase keys, Apify token) are handled correctly via env vars and that no secrets are committed.
 
 Invoke once: after Phase 5 is complete, before sharing DB access.
 

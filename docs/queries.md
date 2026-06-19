@@ -8,7 +8,7 @@ Ready-to-run SQL queries for dashboard development and debugging.
 Shows only jobs that are worth looking at (Qualified/Ambiguous).
 ```sql
 select *
-from public.v_openclaw_ranked_jobs
+from public.v_ranked_jobs
 where final_bucket in ('QUALIFIED', 'AMBIGUOUS')
 order by latest_ats_score desc nulls last;
 ```
@@ -19,7 +19,7 @@ order by latest_ats_score desc nulls last;
 Shows the complete history of evaluations.
 ```sql
 select *
-from public.v_openclaw_all_evaluated_jobs
+from public.v_all_evaluated_jobs
 order by evaluated_at desc;
 ```
 

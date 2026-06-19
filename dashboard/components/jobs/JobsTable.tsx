@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useMemo, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { useRouter, usePathname } from 'next/navigation'
 import { ChevronUp, ChevronDown, ChevronsUpDown, Download } from 'lucide-react'
 import { SlidePanel } from '@/components/ui/SlidePanel'
@@ -8,12 +8,9 @@ import { Badge } from '@/components/ui/Badge'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { Pagination } from '@/components/ui/Pagination'
 import { DateRangePicker } from '@/components/ui/DateRangePicker'
-import {
-  filterAllJobs, sortAllJobs,
-  type AllJob, type AllJobFilters, type AllJobSortColumn, type AllJobSortDir,
-} from '@/lib/utils/jobs'
+import { getStageStyle } from '@/lib/ui/status-styles'
 import { formatScore, formatDate, formatDateIso } from '@/lib/utils/transforms'
-import { exportToCsv } from '@/lib/utils/export'
+import type { AllJob, AllJobFilters, AllJobSortColumn, AllJobSortDir } from '@/lib/utils/jobs'
 
 function ScoreBar({ label, value }: { label: string; value: number | null }) {
   const v = value ?? 0
@@ -43,8 +40,13 @@ function StringList({ items, emptyText }: { items: string[] | null; emptyText: s
 
 interface Props {
   jobs: AllJob[]
+  total: number
   sources: string[]
   initialFilters?: AllJobFilters
+  initialPage?: number
+  initialPageSize?: number
+  initialSort?: AllJobSortColumn
+  initialDir?: AllJobSortDir
 }
 
 const COLUMNS: { key: AllJobSortColumn | null; label: string }[] = [
@@ -56,6 +58,7 @@ const COLUMNS: { key: AllJobSortColumn | null; label: string }[] = [
   { key: 'agent_status',       label: 'Agent' },
   { key: 'final_bucket',       label: 'Bucket' },
   { key: 'latest_ats_score',   label: 'Score' },
+  { key: null,                 label: 'Stage' },
   { key: 'posted_at',         label: 'Posted' },
   { key: 'date_added',        label: 'Added' },
 ]
@@ -204,68 +207,109 @@ function JobDetail({ job }: { job: AllJob }) {
   )
 }
 
-export function JobsTable({ jobs, sources, initialFilters = {} }: Props) {
+export function JobsTable({
+  jobs,
+  total,
+  sources,
+  initialFilters = {},
+  initialPage = 1,
+  initialPageSize = 25,
+  initialSort = 'date_added',
+  initialDir = 'desc',
+}: Props) {
   const router   = useRouter()
   const pathname = usePathname()
-  const [filters, setFilters]   = useState<AllJobFilters>(initialFilters)
-  const [page, setPage]         = useState(1)
-  const [pageSize, setPageSize] = useState(20)
-  const [selected, setSelected] = useState<AllJob | null>(null)
-  const [sortCol, setSortCol]   = useState<AllJobSortColumn>('date_added')
-  const [sortDir, setSortDir]   = useState<AllJobSortDir>('desc')
 
-  const filtered = useMemo(() => {
-    const f = filterAllJobs(jobs, filters)
-    return sortAllJobs(f, sortCol, sortDir)
-  }, [jobs, filters, sortCol, sortDir])
+  const [filters, setFilters]     = useState<AllJobFilters>(initialFilters)
+  const [searchText, setSearchText] = useState(initialFilters.company ?? '')
+  const [page, setPage]           = useState(initialPage)
+  const [pageSize, setPageSize]   = useState(initialPageSize)
+  const [sortCol, setSortCol]     = useState<AllJobSortColumn>(initialSort)
+  const [sortDir, setSortDir]     = useState<AllJobSortDir>(initialDir)
+  const [selected, setSelected]   = useState<AllJob | null>(null)
+  const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
-  const paginated = useMemo(
-    () => filtered.slice((page - 1) * pageSize, page * pageSize),
-    [filtered, page, pageSize]
-  )
-
-  useEffect(() => {
-    const p = new URLSearchParams()
-    if (filters.company)           p.set('company',      filters.company)
-    if (filters.source)            p.set('source',       filters.source)
-    if (filters.prefilterDecision) p.set('prefilter',    filters.prefilterDecision)
-    if (filters.agentStatus)       p.set('agent',        filters.agentStatus)
-    if (filters.finalBucket)       p.set('bucket',       filters.finalBucket)
-    if (filters.postedFrom)        p.set('posted_from',  filters.postedFrom)
-    if (filters.postedTo)          p.set('posted_to',    filters.postedTo)
-    if (filters.addedFrom)         p.set('added_from',   filters.addedFrom)
-    if (filters.addedTo)           p.set('added_to',     filters.addedTo)
-    const qs = p.toString()
+  function pushUrl(
+    f: AllJobFilters,
+    p: number,
+    ps: number,
+    sc: AllJobSortColumn,
+    sd: AllJobSortDir,
+  ) {
+    const params = new URLSearchParams()
+    if (f.company)           params.set('company',      f.company)
+    if (f.source)            params.set('source',       f.source)
+    if (f.prefilterDecision) params.set('prefilter',    f.prefilterDecision)
+    if (f.agentStatus)       params.set('agent',        f.agentStatus)
+    if (f.finalBucket)       params.set('bucket',       f.finalBucket)
+    if (f.postedFrom)        params.set('posted_from',  f.postedFrom)
+    if (f.postedTo)          params.set('posted_to',    f.postedTo)
+    if (f.addedFrom)         params.set('added_from',   f.addedFrom)
+    if (f.addedTo)           params.set('added_to',     f.addedTo)
+    if (p > 1)               params.set('page',         String(p))
+    if (ps !== 25)           params.set('page_size',    String(ps))
+    if (sc !== 'date_added') params.set('sort',         sc)
+    if (sd !== 'desc')       params.set('dir',          sd)
+    const qs = params.toString()
     router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false })
-  }, [filters, pathname, router])
+  }
 
   function updateFilters(updater: (f: AllJobFilters) => AllJobFilters) {
-    setFilters(updater)
+    const next = updater(filters)
+    setFilters(next)
+    pushUrl(next, 1, pageSize, sortCol, sortDir)
     setPage(1)
+  }
+
+  function handleSearchChange(value: string) {
+    setSearchText(value)
+    if (debounceRef.current) clearTimeout(debounceRef.current)
+    debounceRef.current = setTimeout(() => {
+      const next = { ...filters, company: value || undefined }
+      setFilters(next)
+      pushUrl(next, 1, pageSize, sortCol, sortDir)
+      setPage(1)
+    }, 300)
   }
 
   function handleSort(col: AllJobSortColumn | null) {
     if (!col) return
-    if (col === sortCol) setSortDir(d => d === 'asc' ? 'desc' : 'asc')
-    else { setSortCol(col); setSortDir('desc') }
+    const nextDir: AllJobSortDir = col === sortCol && sortDir === 'desc' ? 'asc' : 'desc'
+    setSortCol(col)
+    setSortDir(nextDir)
+    pushUrl(filters, 1, pageSize, col, nextDir)
+    setPage(1)
+  }
+
+  function handlePage(p: number) {
+    setPage(p)
+    pushUrl(filters, p, pageSize, sortCol, sortDir)
+  }
+
+  function handlePageSize(ps: number) {
+    setPageSize(ps)
+    pushUrl(filters, 1, ps, sortCol, sortDir)
     setPage(1)
   }
 
   function handleExport() {
-    exportToCsv(filtered, [
-      { header: 'Company',    value: r => r.company_name ?? '' },
-      { header: 'Role',       value: r => r.job_title ?? '' },
-      { header: 'Location',   value: r => r.location ?? '' },
-      { header: 'Source',     value: r => r.source },
-      { header: 'Pre-filter', value: r => r.prefilter_decision },
-      { header: 'Agent',      value: r => r.agent_status },
-      { header: 'Bucket',     value: r => r.final_bucket ?? '' },
-      { header: 'Score',      value: r => r.latest_ats_score != null ? r.latest_ats_score.toString() : '' },
-      { header: 'Posted',     value: r => formatDateIso(r.posted_at) },
-      { header: 'Date Added', value: r => formatDateIso(r.date_added) },
-      { header: 'Link',       value: r => r.listing_link ?? '' },
-    ], 'all-jobs.csv')
+    const params = new URLSearchParams()
+    if (filters.company)           params.set('company',     filters.company)
+    if (filters.source)            params.set('source',      filters.source)
+    if (filters.prefilterDecision) params.set('prefilter',   filters.prefilterDecision)
+    if (filters.agentStatus)       params.set('agent',       filters.agentStatus)
+    if (filters.finalBucket)       params.set('bucket',      filters.finalBucket)
+    if (filters.postedFrom)        params.set('posted_from', filters.postedFrom)
+    if (filters.postedTo)          params.set('posted_to',   filters.postedTo)
+    if (filters.addedFrom)         params.set('added_from',  filters.addedFrom)
+    if (filters.addedTo)           params.set('added_to',    filters.addedTo)
+    params.set('sort', sortCol)
+    params.set('dir', sortDir)
+    window.location.href = `/api/jobs/export?${params.toString()}`
   }
+
+  // Keep searchText in sync when navigating back/forward
+  useEffect(() => { setSearchText(filters.company ?? '') }, [filters.company])
 
   const hasFilters = Object.values(filters).some(v => !!v)
 
@@ -278,45 +322,53 @@ export function JobsTable({ jobs, sources, initialFilters = {} }: Props) {
         <input
           type="text"
           placeholder="Company / Role…"
-          value={filters.company ?? ''}
-          onChange={e => updateFilters(f => ({ ...f, company: e.target.value }))}
+          value={searchText}
+          onChange={e => handleSearchChange(e.target.value)}
           className={inputCls}
         />
 
-        <select value={filters.source ?? ''} onChange={e => updateFilters(f => ({ ...f, source: e.target.value }))} className={inputCls}>
+        <select value={filters.source ?? ''} onChange={e => updateFilters(f => ({ ...f, source: e.target.value || undefined }))} className={inputCls}>
           <option value="">All sources</option>
           {sources.map(s => <option key={s} value={s}>{s}</option>)}
         </select>
 
-        <select value={filters.prefilterDecision ?? ''} onChange={e => updateFilters(f => ({ ...f, prefilterDecision: e.target.value }))} className={inputCls}>
+        <select value={filters.prefilterDecision ?? ''} onChange={e => updateFilters(f => ({ ...f, prefilterDecision: e.target.value || undefined }))} className={inputCls}>
           <option value="">All pre-filter</option>
           {PREFILTER_OPTIONS.map(v => <option key={v} value={v}>{v}</option>)}
         </select>
 
-        <select value={filters.agentStatus ?? ''} onChange={e => updateFilters(f => ({ ...f, agentStatus: e.target.value }))} className={inputCls}>
+        <select value={filters.agentStatus ?? ''} onChange={e => updateFilters(f => ({ ...f, agentStatus: e.target.value || undefined }))} className={inputCls}>
           <option value="">All agent status</option>
           {AGENT_STATUS_OPTIONS.map(v => <option key={v} value={v}>{v}</option>)}
         </select>
 
-        <select value={filters.finalBucket ?? ''} onChange={e => updateFilters(f => ({ ...f, finalBucket: e.target.value }))} className={inputCls}>
+        <select value={filters.finalBucket ?? ''} onChange={e => updateFilters(f => ({ ...f, finalBucket: e.target.value || undefined }))} className={inputCls}>
           <option value="">All buckets</option>
           {BUCKET_OPTIONS.map(v => <option key={v} value={v}>{v}</option>)}
         </select>
 
-        <DateRangePicker label="Posted" from={filters.postedFrom} to={filters.postedTo} onChange={(from, to) => updateFilters(f => ({ ...f, postedFrom: from, postedTo: to }))} />
-        <DateRangePicker label="Added"  from={filters.addedFrom}  to={filters.addedTo}  onChange={(from, to) => updateFilters(f => ({ ...f, addedFrom: from, addedTo: to }))} />
+        <DateRangePicker label="Posted" from={filters.postedFrom} to={filters.postedTo} onChange={(from, to) => updateFilters(f => ({ ...f, postedFrom: from || undefined, postedTo: to || undefined }))} />
+        <DateRangePicker label="Added"  from={filters.addedFrom}  to={filters.addedTo}  onChange={(from, to) => updateFilters(f => ({ ...f, addedFrom: from || undefined, addedTo: to || undefined }))} />
 
         {hasFilters && (
-          <button onClick={() => { setFilters({}); setPage(1) }} className="h-7 rounded border border-gray-300 bg-white px-2 text-xs text-zinc-500 hover:text-zinc-900 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-400 dark:hover:text-zinc-100 transition-colors">
+          <button
+            onClick={() => {
+              setFilters({})
+              setSearchText('')
+              setPage(1)
+              pushUrl({}, 1, pageSize, sortCol, sortDir)
+            }}
+            className="h-7 rounded border border-gray-300 bg-white px-2 text-xs text-zinc-500 hover:text-zinc-900 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-400 dark:hover:text-zinc-100 transition-colors"
+          >
             Clear
           </button>
         )}
 
         <div className="ml-auto flex items-center gap-2">
-          <span className="text-xs text-zinc-500">{filtered.length} job{filtered.length !== 1 ? 's' : ''}</span>
+          <span className="text-xs text-zinc-500">{total} job{total !== 1 ? 's' : ''}</span>
           <button
             onClick={handleExport}
-            disabled={filtered.length === 0}
+            disabled={total === 0}
             className="flex items-center gap-1 h-7 rounded border border-gray-300 bg-white px-2 text-xs text-zinc-500 hover:text-zinc-900 disabled:opacity-40 disabled:cursor-not-allowed dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-400 dark:hover:text-zinc-100 transition-colors"
           >
             <Download size={11} /> Export
@@ -325,11 +377,11 @@ export function JobsTable({ jobs, sources, initialFilters = {} }: Props) {
       </div>
 
       {/* Table */}
-      {filtered.length === 0 ? (
+      {jobs.length === 0 ? (
         <EmptyState title={hasFilters ? 'No jobs match these filters' : 'No jobs in the pipeline yet'} />
       ) : (
         <>
-          <div className="rounded-lg border border-gray-200 dark:border-zinc-800 bg-white dark:bg-zinc-900/50 overflow-hidden">
+          <div className="rounded-lg border border-gray-200 dark:border-zinc-800 bg-white dark:bg-zinc-900/50 overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b border-gray-200 dark:border-zinc-800">
@@ -348,7 +400,7 @@ export function JobsTable({ jobs, sources, initialFilters = {} }: Props) {
                 </tr>
               </thead>
               <tbody>
-                {paginated.map(job => (
+                {jobs.map(job => (
                   <tr
                     key={job.id}
                     onClick={() => setSelected(job)}
@@ -370,6 +422,11 @@ export function JobsTable({ jobs, sources, initialFilters = {} }: Props) {
                     <td className="px-4 py-3"><Badge value={job.agent_status} /></td>
                     <td className="px-4 py-3">{job.final_bucket ? <Badge value={job.final_bucket} /> : <span className="text-xs text-zinc-400 dark:text-zinc-600">—</span>}</td>
                     <td className="px-4 py-3 text-xs tabular-nums text-zinc-500 dark:text-zinc-400">{formatScore(job.latest_ats_score)}</td>
+                    <td className="px-4 py-3">
+                      <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium ${getStageStyle(job.application_stage)}`}>
+                        {job.application_stage.replace('_', ' ')}
+                      </span>
+                    </td>
                     <td className="px-4 py-3 text-xs text-zinc-500 dark:text-zinc-400">{formatDate(job.posted_at)}</td>
                     <td className="px-4 py-3 text-xs text-zinc-500 dark:text-zinc-400">{formatDate(job.date_added)}</td>
                   </tr>
@@ -377,7 +434,7 @@ export function JobsTable({ jobs, sources, initialFilters = {} }: Props) {
               </tbody>
             </table>
           </div>
-          <Pagination total={filtered.length} page={page} pageSize={pageSize} onPage={setPage} onPageSize={setPageSize} />
+          <Pagination total={total} page={page} pageSize={pageSize} onPage={handlePage} onPageSize={handlePageSize} />
         </>
       )}
 

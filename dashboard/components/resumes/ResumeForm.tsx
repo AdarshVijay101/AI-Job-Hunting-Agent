@@ -90,31 +90,6 @@ export function ResumeForm({ resume, onSuccess, onCancel }: Props) {
         />
       </Field>
 
-      <div className="grid grid-cols-2 gap-3">
-        <Field label="First Name" required error={errors.first_name}>
-          <input className={INPUT_CLS} value={fields.first_name} onChange={e => set('first_name', e.target.value)} />
-        </Field>
-        <Field label="Last Name" required error={errors.last_name}>
-          <input className={INPUT_CLS} value={fields.last_name} onChange={e => set('last_name', e.target.value)} />
-        </Field>
-      </div>
-
-      <Field label="Email" required error={errors.email}>
-        <input type="email" className={INPUT_CLS} value={fields.email} onChange={e => set('email', e.target.value)} />
-      </Field>
-
-      <Field label="Phone">
-        <input className={INPUT_CLS} placeholder="+1 555 123 4567" value={fields.phone} onChange={e => set('phone', e.target.value)} />
-      </Field>
-
-      <Field label="LinkedIn URL">
-        <input className={INPUT_CLS} placeholder="https://linkedin.com/in/…" value={fields.linkedin_url} onChange={e => set('linkedin_url', e.target.value)} />
-      </Field>
-
-      <Field label="GitHub URL">
-        <input className={INPUT_CLS} placeholder="https://github.com/…" value={fields.github_url} onChange={e => set('github_url', e.target.value)} />
-      </Field>
-
       <Field label="Target Role">
         <input className={INPUT_CLS} placeholder="e.g. Software Engineer" value={fields.target_role} onChange={e => set('target_role', e.target.value)} />
       </Field>
@@ -221,7 +196,7 @@ export function ResumeForm({ resume, onSuccess, onCancel }: Props) {
           disabled={saving}
           className="h-8 rounded bg-indigo-600 px-4 text-xs font-medium text-white hover:bg-indigo-500 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
         >
-          {saving ? 'Saving…' : isEdit ? 'Save Changes' : 'Create Resume'}
+          {saving ? 'Saving…' : isEdit ? 'Save Changes' : 'Create Profile'}
         </button>
       </div>
     </form>

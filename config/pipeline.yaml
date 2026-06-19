@@ -1,0 +1,12 @@
+llm:
+  provider: openai_compatible
+  model: google/gemma-4-26b-a4b-it
+  fit_threshold: 70
+  max_jobs_per_run: 100
+  max_concurrent_evaluations: 20
+  stop_on_quota_error: true
+
+exports:
+  enabled: true
+  format: "csv"
+  output_dir: "outputs/jha_exports"

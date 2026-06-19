@@ -2,7 +2,7 @@
 
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 
-const PAGE_SIZES = [20, 50, 100]
+const PAGE_SIZES = [25, 50, 100]
 
 interface Props {
   total: number
@@ -23,7 +23,7 @@ export function Pagination({ total, page, pageSize, onPage, onPageSize }: Props)
         <span>Rows per page</span>
         <select
           value={pageSize}
-          onChange={e => { onPageSize(Number(e.target.value)); onPage(1) }}
+          onChange={e => onPageSize(Number(e.target.value))}
           className="h-6 rounded border border-gray-300 bg-white px-1.5 text-xs text-zinc-700 focus:outline-none focus:ring-1 focus:ring-indigo-500 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200"
         >
           {PAGE_SIZES.map(s => <option key={s} value={s}>{s}</option>)}

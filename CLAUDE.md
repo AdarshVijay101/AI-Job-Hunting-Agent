@@ -16,33 +16,33 @@ Run any script from the repo root with the venv active. The `.env` file is loade
 
 ## Project Status
 
-**Both teams are complete.** The full pipeline is operational end-to-end:
+**Pipeline is fully operational end-to-end:**
 
-- **Team 1 (script pipeline):** fetch → dedup → preprocess → pre-filter. `v_openclaw_pending_jobs` is live.
-- **Team 2 (OpenClaw agent):** ATS evaluation engine with deterministic Python scoring, granular proof layer, and pluggable LLM provider. Three Supabase views serve the dashboard.
+- **Collection pipeline:** fetch → dedup → preprocess → pre-filter. `v_pending_jobs` is live.
+- **ATS evaluation engine:** deterministic Python scoring, granular proof layer, and pluggable LLM provider. Three Supabase views serve the dashboard.
 - **Dashboard:** Next.js read-only frontend in `dashboard/`. Dockerized for deployment.
 
 ## What This Is
 
-Job Harvest Agent (JHA) — an automated pipeline that fetches job postings via Apify, applies deterministic script-based pre-filtering, then runs an OpenClaw LLM agent to score and rank remaining postings against a user's profile. The LLM is an **evidence extractor only** — Python deterministically computes all scores and decisions.
+Job Harvest Agent (JHA) — an automated pipeline that fetches job postings via Apify, applies deterministic script-based pre-filtering, then uses an LLM to score and rank remaining postings against a user's profile. The LLM is an **evidence extractor only** — Python deterministically computes all scores and decisions.
 
 ## Running the Pipeline
 
 ```bash
-# Team 1: fetch → dedup → insert → prefilter new jobs
+# Fetch → dedup → insert → prefilter new jobs
 python scripts/run_pipeline.py
 
-# Team 1: reprocess all jobs through pre-filter (e.g. after updating phrase_lists.yaml)
+# Reprocess all jobs through pre-filter (e.g. after updating phrase_lists.yaml)
 python scripts/run_pipeline.py --reprocess
 
-# Team 2: full OpenClaw evaluation cycle
-python scripts/run_openclaw_cycle.py
+# Full evaluation cycle (fetch → evaluate → export CSV)
+python scripts/run_cycle.py
 
-# Team 2: scheduler-friendly wrapper (stdout progress, cron-safe)
-python scripts/openclaw_entrypoint.py
+# Evaluation only (skip fetch/dedup/insert/prefilter)
+python scripts/run_cycle.py --skip-fetch
 
-# Team 2: with LLM override
-python scripts/openclaw_entrypoint.py --llm-provider openai --llm-model gpt-4o
+# With LLM override
+python scripts/run_cycle.py --llm-provider openai --llm-model gpt-4o
 ```
 
 ## Testing
@@ -70,20 +70,20 @@ cd dashboard && npx vitest run
                                                                           ↓
                                                                [Supabase: jobs table]
                                                                           ↓
-                                              [OpenClaw reads v_openclaw_pending_jobs]
+                                              [Pipeline reads v_pending_jobs]
                                                                           ↓
                                         [LLM extracts evidence JSON (Pydantic-validated)]
                                                                           ↓
                                    [Python engine scores + buckets + generates proof rows]
                                                                           ↓
-                              [job_evaluations + ats_requirement_matches + openclaw_agent_runs]
+                              [job_evaluations + ats_requirement_matches + pipeline_runs]
                                                                           ↓
                                                     [Dashboard reads 3 Supabase views]
 ```
 
-**Team 1 owns:** `jobs`, `resume_versions`, `v_openclaw_pending_jobs`
-**Team 2 owns:** `job_evaluations`, `ats_requirement_matches`, `openclaw_agent_runs`, `v_openclaw_ranked_jobs`, `v_ats_match_proof`, `v_ats_evaluation_summary`
-**Dashboard:** read-only; only writes `jobs.is_bookmarked` and `jobs.notes`
+**Team 1 owns:** `jobs`, `resume_versions`, `v_pending_jobs`
+**Team 2 owns:** `job_evaluations`, `ats_requirement_matches`, `pipeline_runs`, `v_ranked_jobs`, `v_ats_match_proof`, `v_ats_evaluation_summary`
+**Dashboard:** read-only; only writes `jobs.is_bookmarked`, `jobs.notes`, and `jobs.application_stage`
 
 ## Repository Structure
 
@@ -93,10 +93,11 @@ job-hunt-agent/
 │   ├── db.py                            # shared Supabase client
 │   ├── contracts/
 │   │   └── job_evaluation_contract.py   # Pydantic LLM schema + Python scoring engine (source of truth)
+│   ├── config_loader.py                 # reads apify/pipeline/profile config from pipeline_config DB table
 │   ├── fetch/
-│   │   └── apify_client.py              # Apify REST fetch + field normalization
+│   │   └── apify_client.py              # Apify REST fetch + field normalization; token never appears in error messages
 │   ├── orchestration/
-│   │   └── openclaw_orchestrator.py     # central conductor — full lifecycle in-memory
+│   │   └── pipeline_orchestrator.py     # central conductor — full lifecycle in-memory
 │   └── pipeline/
 │       ├── deduplicator.py              # listing_link dedup + seen_count upsert
 │       ├── html_stripper.py             # regex HTML → plain text
@@ -104,13 +105,12 @@ job-hunt-agent/
 │       ├── inserter.py                  # bulk insert into jobs table
 │       └── pre_filter.py               # FR-10/11/12 phrase matching rules
 ├── config/
-│   ├── agent.yaml                       # Apify actor config + run_input
-│   ├── profile.yaml                     # user eligibility flags (controls pre-filter rules)
-│   └── phrase_lists.yaml               # curated phrase lists for FR-10/11/12
+│   ├── agent.yaml                       # Apify actor config + run_input (legacy; actor_id now lives in pipeline_config DB row)
+│   ├── profile.yaml                     # legacy — eligibility flags now live in pipeline_config DB table (key='profile')
+│   └── phrase_lists.yaml               # curated phrase lists for FR-10/11/12 (still file-based)
 ├── scripts/
-│   ├── run_pipeline.py                  # Team 1 full pipeline runner
-│   ├── run_openclaw_cycle.py            # Team 2 manual entry point
-│   ├── openclaw_entrypoint.py           # scheduler/cron wrapper
+│   ├── run_pipeline.py                  # fetch → dedup → insert → prefilter
+│   ├── run_cycle.py                     # full pipeline entry point (fetch + evaluate + export)
 │   ├── recompute_ats_decisions.py       # re-score existing evals without LLM calls
 │   ├── evaluate_ats_accuracy.py         # precision/recall audit against gold labels
 │   └── check_llm_provider.py           # LLM config diagnostics (--dry-run-config, --live-test)
@@ -134,15 +134,22 @@ job-hunt-agent/
 ├── sql_migrations/
 │   ├── schema_preprocessing.sql          # Team 1 tables + handoff view
 │   ├── schema_dedup_helpers.sql          # increment_seen_batch() RPC function
-│   ├── schema_openclaw_processing.sql    # job_evaluations, openclaw_agent_runs, v_openclaw_ranked_jobs
+│   ├── schema_openclaw_processing.sql    # job_evaluations, pipeline_runs, v_ranked_jobs
 │   ├── add_ats_requirement_matches.sql   # proof layer table + indexes
 │   ├── add_ats_match_proof_view.sql      # v_ats_match_proof view
 │   ├── add_ats_dashboard_summary_view.sql # v_ats_evaluation_summary view
 │   ├── add_work_authorization.sql        # work_authorization JSONB column on resume_versions
 │   ├── add_relocation_notes.sql          # relocation_preference + relocation_notes on resume_versions
-│   ├── update_pending_jobs_view_priority.sql # adds priority column (pass=0, ambiguous=1) to v_openclaw_pending_jobs
-│   ├── add_resume_structured_fields.sql     # adds structured fields (name, email, linkedin, etc.) to resume_versions
-│   └── add_all_evaluated_jobs_view.sql      # v_openclaw_all_evaluated_jobs — full eval history (no is_latest filter)
+│   ├── update_pending_jobs_view_priority.sql # adds priority column (pass=0, ambiguous=1) to v_pending_jobs
+│   ├── add_resume_structured_fields.sql     # adds relocation/work-auth structured fields to resume_versions (PII columns later dropped)
+│   ├── add_all_evaluated_jobs_view.sql      # v_all_evaluated_jobs — full eval history (no is_latest filter)
+│   ├── rename_views.sql                     # rename openclaw_* views/tables to pipeline_runs, v_pending_jobs, v_ranked_jobs, v_all_evaluated_jobs
+│   ├── add_application_stage.sql            # application_stage column on jobs (7 values: saved/applied/interviewing/offered/rejected/withdrawn/not_applied)
+│   ├── update_ranked_jobs_view.sql          # add application_stage to v_ranked_jobs
+│   ├── update_ats_summary_view.sql          # add application_stage + notes to v_ats_evaluation_summary
+│   ├── add_pipeline_config.sql              # pipeline_config table (key/value JSONB); seeds apify, pipeline, profile rows
+│   ├── add_analytics_rpcs.sql              # 9 aggregate SQL functions for the Analytics page (no raw rows fetched)
+│   └── drop_resume_pii_columns.sql         # drops first_name, last_name, phone, email, linkedin_url, github_url from resume_versions
 ├── docs/
 │   └── bhargav_handoff/                 # 12 Team 2 handoff docs (architecture, schema, runbook, etc.)
 ├── dashboard/                           # Next.js dashboard (see dashboard/README.md)
@@ -151,7 +158,7 @@ job-hunt-agent/
 └── CLAUDE.md
 ```
 
-**Migration order:** `schema_preprocessing.sql` → `schema_dedup_helpers.sql` → `schema_openclaw_processing.sql` → `add_ats_requirement_matches.sql` → `add_ats_match_proof_view.sql` → `add_ats_dashboard_summary_view.sql` → `add_work_authorization.sql` → `add_relocation_notes.sql` → `update_pending_jobs_view_priority.sql` → `add_resume_structured_fields.sql` → `add_all_evaluated_jobs_view.sql`
+**Migration order:** `schema_preprocessing.sql` → `schema_dedup_helpers.sql` → `schema_openclaw_processing.sql` → `add_ats_requirement_matches.sql` → `add_ats_match_proof_view.sql` → `add_ats_dashboard_summary_view.sql` → `add_work_authorization.sql` → `add_relocation_notes.sql` → `update_pending_jobs_view_priority.sql` → `add_resume_structured_fields.sql` → `add_all_evaluated_jobs_view.sql` → `rename_views.sql` → `add_application_stage.sql` → `update_ranked_jobs_view.sql` → `update_ats_summary_view.sql` → `add_pipeline_config.sql` → `add_analytics_rpcs.sql` → `drop_resume_pii_columns.sql`
 
 ## Database Schema
 
@@ -164,7 +171,8 @@ job-hunt-agent/
 - `final_bucket` — `QUALIFIED | AMBIGUOUS | DISQUALIFIED`
 - `latest_ats_score`, `latest_evaluated_at` — denormalized from `job_evaluations.is_latest = true`
 - `prefilter_reasons` / `disqualifier_flags` — JSONB arrays of `{reason_code, reason_text}`
-- `is_bookmarked` (bool), `notes` (text) — only columns the dashboard may write
+- `application_stage` — `saved` (default) → `applied | interviewing | offered | rejected | withdrawn | not_applied`; editable from dashboard via `PATCH /api/jobs/[id]`
+- `is_bookmarked` (bool), `notes` (text) — also editable from dashboard
 
 ### `job_evaluations` table
 
@@ -176,7 +184,7 @@ Scoring columns: `ats_score`, `decision`, `confidence`, `tech_stack_score`, `sen
 
 One row per requirement per evaluation. Key columns: `evaluation_id`, `job_id`, `resume_id`, `requirement_type` (tech_stack/seniority/domain/clearance), `requirement_importance` (HARD_GATE/REQUIRED/PREFERRED/RESPONSIBILITY), `requirement_text`, `matched` (bool), `match_strength` (EXACT/STRONG/PARTIAL/WEAK/NONE), `jd_evidence_quote`, `resume_evidence_quote`, `score_awarded`, `max_score`, `explanation`, `uncertainty_reason`.
 
-### `openclaw_agent_runs` table
+### `pipeline_runs` table
 
 One row per evaluation batch. Key columns: `run_type` (scheduled/manual/reprocess), `model_name`, `resume_id`, `status` (started/completed/failed), `input_count`, `evaluated_count`, `qualified_count`, `ambiguous_count`, `disqualified_count`, `error_count`, `started_at`, `completed_at`.
 
@@ -184,7 +192,7 @@ One row per evaluation batch. Key columns: `run_type` (scheduled/manual/reproces
 
 | View | Purpose | Dashboard page |
 |---|---|---|
-| `v_openclaw_ranked_jobs` | All evaluated jobs; filter to QUALIFIED+AMBIGUOUS for approved | Approved Jobs, All Jobs |
+| `v_ranked_jobs` | All evaluated jobs; filter to QUALIFIED+AMBIGUOUS for approved | Approved Jobs, All Jobs |
 | `v_ats_evaluation_summary` | Per-evaluation proof counts (matched/missing/hard-gate stats) | ATS Summary page |
 | `v_ats_match_proof` | Per-requirement rows with evidence quotes | Proof Drawer |
 
@@ -223,7 +231,7 @@ The scoring formula is calibrated for **technical IC and architect roles only**.
 
 ### True hard gates (force DISQUALIFIED in all modes)
 
-Active security clearance required, ITAR/citizenship conflicts, work authorization issues, mandatory degrees/licenses, years-of-experience gap > 2 years. Location/onsite requirements are **never** a hard gate — governed by relocation preference rules, score penalty only.
+Active security clearance required, ITAR/citizenship conflicts, work authorization issues, mandatory degrees/licenses, years-of-experience gap > 1 year (e.g. 3.5yr candidate vs 5yr requirement → hard gate; 3.5yr vs 4yr → score penalty only). Location/onsite requirements are **never** a hard gate — governed by relocation preference rules, score penalty only.
 
 ### Source of truth file
 
@@ -243,21 +251,22 @@ FR-12: if `clearance_eligible = true`, only "active required on day one" phrases
 
 After pre-filter: `discard` → `agent_status = 'skipped'`, `final_bucket = 'DISQUALIFIED'`; `pass/ambiguous` → `agent_status = 'pending'`.
 
-### OpenClaw evaluation flow (Team 2)
+### Evaluation flow
 
-1. Reads `v_openclaw_pending_jobs` (`prefilter_decision IN ('pass','ambiguous') AND agent_status = 'pending' AND jd IS NOT NULL`)
+1. Reads `v_pending_jobs` (`prefilter_decision IN ('pass','ambiguous') AND agent_status = 'pending' AND jd IS NOT NULL`)
 2. Fires up to `max_concurrent_evaluations` LLM calls in parallel using `asyncio.gather` + `asyncio.Semaphore`. Each coroutine sends job JD + active resume to the LLM and awaits the structured JSON response.
 3. `flatten_llm_json()` normalises common LLM quirks (nested sections, boolean coercion) before Pydantic validation; truly malformed responses → marked `error`
 4. Python engine computes `ats_score`, `final_bucket`, hard gate decision
 5. Explodes validated JSON into individual rows in `ats_requirement_matches`
-6. Writes back to `job_evaluations` (is_latest), updates `jobs` denormalized columns, inserts run record to `openclaw_agent_runs`
+6. Writes back to `job_evaluations` (is_latest), updates `jobs` denormalized columns, inserts run record to `pipeline_runs`
 
 ## Configuration Files
 
-- `config/profile.yaml` — eligibility flags; controls pre-filter rule activation
-- `config/agent.yaml` — Apify actor ID + run_input parameters
-- `config/phrase_lists.yaml` — phrase lists for FR-10/11/12; full phrases only, never single keywords
-- `config/openclaw.yaml` — OpenClaw scheduler config; key LLM settings: `max_jobs_per_run`, `max_concurrent_evaluations` (default 5), `stop_on_quota_error`
+- **`pipeline_config` DB table** — primary config store; three rows keyed `apify`, `pipeline`, `profile`. Both the Python pipeline (`src/config_loader.py`) and the dashboard Settings page read from and write to this table.
+- `config/phrase_lists.yaml` — phrase lists for FR-10/11/12; still file-based (not in DB); full phrases only, never single keywords
+- `config/profile.yaml` — **legacy**; superseded by the `profile` row in `pipeline_config`. Kept for reference only.
+- `config/pipeline.yaml` — **legacy**; superseded by the `pipeline` row in `pipeline_config`. Key settings: `max_jobs_per_run`, `max_concurrent_evaluations` (default 5), `stop_on_quota_error`.
+- `config/agent.yaml` — **legacy**; superseded by the `apify` row in `pipeline_config`. `actor_id` is stored in the `apify` config row and read at runtime by `apify_client.py` — not hardcoded.
 
 ## Environment Variables
 

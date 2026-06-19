@@ -69,13 +69,13 @@ _SAMPLE_JOB = {
 
 @pytest.mark.asyncio
 async def test_evaluate_single_job_async_success():
-    from src.orchestration.openclaw_orchestrator import _evaluate_single_job_async
+    from src.orchestration.pipeline_orchestrator import _evaluate_single_job_async
 
     stats = {"qualified": 0, "ambiguous": 0, "disqualified": 0, "error": 0,
              "evaluated": 0, "parse_failed": 0, "schema_failed": 0, "proof_rows_inserted": 0}
 
-    with patch("src.orchestration.openclaw_orchestrator.call_llm_raw_async", new=AsyncMock(return_value=_VALID_LLM_RESPONSE)):
-        with patch("src.orchestration.openclaw_orchestrator.save_valid_evaluation", return_value="eval-id-1"):
+    with patch("src.orchestration.pipeline_orchestrator.call_llm_raw_async", new=AsyncMock(return_value=_VALID_LLM_RESPONSE)):
+        with patch("src.orchestration.pipeline_orchestrator.save_valid_evaluation", return_value="eval-id-1"):
             await _evaluate_single_job_async(
                 job=_SAMPLE_JOB,
                 supabase=MagicMock(),
@@ -100,7 +100,7 @@ async def test_evaluate_single_job_async_success():
 
 @pytest.mark.asyncio
 async def test_three_jobs_with_concurrency_2():
-    from src.orchestration.openclaw_orchestrator import _evaluate_single_job_async
+    from src.orchestration.pipeline_orchestrator import _evaluate_single_job_async
 
     jobs = [
         {**_SAMPLE_JOB, "id": f"job-{i}", "company_name": f"Co{i}"}
@@ -111,8 +111,8 @@ async def test_three_jobs_with_concurrency_2():
     stats_lock = asyncio.Lock()
     semaphore = asyncio.Semaphore(2)
 
-    with patch("src.orchestration.openclaw_orchestrator.call_llm_raw_async", new=AsyncMock(return_value=_VALID_LLM_RESPONSE)):
-        with patch("src.orchestration.openclaw_orchestrator.save_valid_evaluation", return_value="eval-id"):
+    with patch("src.orchestration.pipeline_orchestrator.call_llm_raw_async", new=AsyncMock(return_value=_VALID_LLM_RESPONSE)):
+        with patch("src.orchestration.pipeline_orchestrator.save_valid_evaluation", return_value="eval-id"):
             await asyncio.gather(*[
                 _evaluate_single_job_async(
                     job=job,
@@ -140,7 +140,7 @@ async def test_three_jobs_with_concurrency_2():
 
 @pytest.mark.asyncio
 async def test_one_failure_does_not_cancel_others():
-    from src.orchestration.openclaw_orchestrator import _evaluate_single_job_async
+    from src.orchestration.pipeline_orchestrator import _evaluate_single_job_async
 
     jobs = [
         {**_SAMPLE_JOB, "id": f"job-{i}", "company_name": f"Co{i}"}
@@ -163,9 +163,9 @@ async def test_one_failure_does_not_cancel_others():
     mock_supabase = MagicMock()
     mock_supabase.table.return_value.update.return_value.eq.return_value.execute.return_value = MagicMock()
 
-    with patch("src.orchestration.openclaw_orchestrator.call_llm_raw_async", side_effect=llm_side_effect):
-        with patch("src.orchestration.openclaw_orchestrator.save_valid_evaluation", return_value="eval-id"):
-            with patch("src.orchestration.openclaw_orchestrator.save_failed_evaluation"):
+    with patch("src.orchestration.pipeline_orchestrator.call_llm_raw_async", side_effect=llm_side_effect):
+        with patch("src.orchestration.pipeline_orchestrator.save_valid_evaluation", return_value="eval-id"):
+            with patch("src.orchestration.pipeline_orchestrator.save_failed_evaluation"):
                 await asyncio.gather(*[
                     _evaluate_single_job_async(
                         job=job,
@@ -192,7 +192,7 @@ async def test_one_failure_does_not_cancel_others():
 
 @pytest.mark.asyncio
 async def test_quota_error_sets_exhausted_flag():
-    from src.orchestration.openclaw_orchestrator import _evaluate_single_job_async
+    from src.orchestration.pipeline_orchestrator import _evaluate_single_job_async
 
     job = {**_SAMPLE_JOB, "id": "job-quota"}
     stats = {"qualified": 0, "ambiguous": 0, "disqualified": 0, "error": 0,
@@ -202,9 +202,9 @@ async def test_quota_error_sets_exhausted_flag():
     class FakeRateLimitError(Exception):
         pass
 
-    with patch("src.orchestration.openclaw_orchestrator.call_llm_raw_async", new=AsyncMock(side_effect=FakeRateLimitError("rate limit exceeded"))):
-        with patch("src.orchestration.openclaw_orchestrator.is_quota_error", return_value=True):
-            with patch("src.orchestration.openclaw_orchestrator.save_failed_evaluation"):
+    with patch("src.orchestration.pipeline_orchestrator.call_llm_raw_async", new=AsyncMock(side_effect=FakeRateLimitError("rate limit exceeded"))):
+        with patch("src.orchestration.pipeline_orchestrator.is_quota_error", return_value=True):
+            with patch("src.orchestration.pipeline_orchestrator.save_failed_evaluation"):
                 await _evaluate_single_job_async(
                     job=job,
                     supabase=MagicMock(),
@@ -231,14 +231,14 @@ async def test_quota_error_sets_exhausted_flag():
 
 def test_flatten_llm_json_flat_passthrough():
     """A response already at the top level passes through unchanged."""
-    from src.orchestration.openclaw_orchestrator import flatten_llm_json
+    from src.orchestration.pipeline_orchestrator import flatten_llm_json
     flat = {"tech_stack_score": 80, "hard_disqualifier": False, "reasoning": "Good fit."}
     assert flatten_llm_json(flat) == flat
 
 
 def test_flatten_llm_json_requirement_flags():
     """Fields nested under requirement_flags are lifted to top level."""
-    from src.orchestration.openclaw_orchestrator import flatten_llm_json
+    from src.orchestration.pipeline_orchestrator import flatten_llm_json
     nested = {
         "tech_stack_score": 80,
         "requirement_flags": {
@@ -258,7 +258,7 @@ def test_flatten_llm_json_requirement_flags():
 
 def test_flatten_llm_json_skill_analysis():
     """Fields nested under skill_analysis are lifted to top level."""
-    from src.orchestration.openclaw_orchestrator import flatten_llm_json
+    from src.orchestration.pipeline_orchestrator import flatten_llm_json
     nested = {
         "tech_stack_score": 80,
         "skill_analysis": {
@@ -276,7 +276,7 @@ def test_flatten_llm_json_skill_analysis():
 
 def test_flatten_llm_json_self_assessment_bucket_rename():
     """self_assessment.bucket is renamed to llm_claimed_bucket."""
-    from src.orchestration.openclaw_orchestrator import flatten_llm_json
+    from src.orchestration.pipeline_orchestrator import flatten_llm_json
     nested = {
         "tech_stack_score": 80,
         "self_assessment": {
@@ -292,7 +292,7 @@ def test_flatten_llm_json_self_assessment_bucket_rename():
 
 def test_flatten_llm_json_reasoning_as_object():
     """reasoning wrapped as a dict is unpacked; reasoning string is preserved."""
-    from src.orchestration.openclaw_orchestrator import flatten_llm_json
+    from src.orchestration.pipeline_orchestrator import flatten_llm_json
     nested = {
         "tech_stack_score": 80,
         "reasoning": {
@@ -310,7 +310,7 @@ def test_flatten_llm_json_reasoning_as_object():
 
 def test_flatten_llm_json_drops_profile_metadata():
     """profile_metadata echoed back by LLM is removed."""
-    from src.orchestration.openclaw_orchestrator import flatten_llm_json
+    from src.orchestration.pipeline_orchestrator import flatten_llm_json
     nested = {
         "tech_stack_score": 80,
         "hard_disqualifier": False,
@@ -323,7 +323,7 @@ def test_flatten_llm_json_drops_profile_metadata():
 
 def test_flatten_llm_json_top_level_wins_over_nested():
     """A top-level field takes precedence over the same key inside a nested section."""
-    from src.orchestration.openclaw_orchestrator import flatten_llm_json
+    from src.orchestration.pipeline_orchestrator import flatten_llm_json
     d = {
         "hard_disqualifier": False,
         "requirement_flags": {"hard_disqualifier": True},

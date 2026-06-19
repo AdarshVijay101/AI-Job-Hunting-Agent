@@ -6,7 +6,7 @@ from dotenv import load_dotenv
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 from src.llm.llm_client import call_llm_raw
-from src.orchestration.openclaw_orchestrator import is_quota_error
+from src.orchestration.pipeline_orchestrator import is_quota_error
 
 def parse_args():
     parser = argparse.ArgumentParser(description="Check LLM Provider configuration")

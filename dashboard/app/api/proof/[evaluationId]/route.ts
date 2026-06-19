@@ -13,6 +13,6 @@ export async function GET(
     .select('*')
     .eq('evaluation_id', evaluationId)
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+  if (error) return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
   return NextResponse.json(data ?? [])
 }

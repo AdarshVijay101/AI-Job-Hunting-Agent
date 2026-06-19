@@ -5,18 +5,22 @@ import {
   BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer,
   LineChart, Line, CartesianGrid, Cell,
 } from 'recharts'
-import {
-  computeOverviewStats, computeJobsPerDay, computeScoreDistribution,
-  computeDimensionAverages, computeTopMissingSkills, computeTopCompanies,
-  type AnalyticsJob, type AnalyticsEval,
-} from '@/lib/utils/analytics'
-import { computeFunnelStages, type BreakdownItem } from '@/lib/utils/funnel'
 import { formatScore } from '@/lib/utils/transforms'
+import type {
+  AnalyticsOverview, DayCount, FunnelStage, PrefilterReason,
+  ScoreBucket, DimensionAvg, SkillCount, CompanyCount, HardGatedCompany,
+} from '@/lib/utils/analytics'
 
 interface Props {
-  jobs: AnalyticsJob[]
-  evals: AnalyticsEval[]
-  breakdown: BreakdownItem[]
+  overview:           AnalyticsOverview | null
+  perDay:             DayCount[]
+  funnelStages:       FunnelStage[]
+  prefilterReasons:   PrefilterReason[]
+  scoreDist:          ScoreBucket[]
+  dimAvgs:            DimensionAvg[]
+  missingSkills:      SkillCount[]
+  topCompanies:       CompanyCount[]
+  hardGatedCompanies: HardGatedCompany[]
 }
 
 function useIsDark() {
@@ -61,30 +65,58 @@ function StatCard({ label, value, sub }: { label: string; value: string | number
   )
 }
 
+function HorizontalBars({ data, emptyText }: {
+  data: { label: string; count: number }[]
+  emptyText: string
+}) {
+  if (data.length === 0) return <p className="text-xs text-zinc-500">{emptyText}</p>
+  const max = data[0].count
+  return (
+    <div className="space-y-3">
+      {data.map((item, i) => (
+        <div key={i}>
+          <div className="mb-1 flex justify-between text-xs">
+            <span className="text-zinc-700 dark:text-zinc-300">{item.label}</span>
+            <span className="tabular-nums text-zinc-500">{item.count}</span>
+          </div>
+          <div className="h-1.5 rounded-full bg-gray-200 dark:bg-zinc-800">
+            <div className="h-1.5 rounded-full bg-indigo-500" style={{ width: `${(item.count / max) * 100}%` }} />
+          </div>
+        </div>
+      ))}
+    </div>
+  )
+}
+
 // ── Section 1: Overview ───────────────────────────────────────────────────────
 
-function OverviewSection({ jobs }: { jobs: AnalyticsJob[] }) {
-  const s = computeOverviewStats(jobs)
+function OverviewSection({ overview }: { overview: AnalyticsOverview | null }) {
+  if (!overview) return null
+  const passRate = overview.total === 0
+    ? 0
+    : Math.round((overview.pass_count / overview.total) * 100)
   return (
     <Section title="Overview">
       <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-6">
-        <StatCard label="Total Fetched"    value={s.total} />
-        <StatCard label="Pass Rate"        value={`${s.passRate}%`} />
-        <StatCard label="Agent Evaluated"  value={s.evaluatedCount} />
-        <StatCard label="Qualified"        value={s.qualifiedCount} />
-        <StatCard label="Ambiguous"        value={s.ambiguousCount} />
-        <StatCard label="Avg ATS Score"    value={s.avgAtsScore != null ? formatScore(s.avgAtsScore) : '—'} />
+        <StatCard label="Total Fetched"   value={overview.total} />
+        <StatCard label="Pass Rate"       value={`${passRate}%`} />
+        <StatCard label="Agent Evaluated" value={overview.evaluated_count} />
+        <StatCard label="Qualified"       value={overview.qualified_count} />
+        <StatCard label="Ambiguous"       value={overview.ambiguous_count} />
+        <StatCard label="Avg ATS Score"   value={overview.avg_ats_score != null ? formatScore(overview.avg_ats_score) : '—'} />
       </div>
     </Section>
   )
 }
 
-// ── Section 2: Funnel + Jobs per day ─────────────────────────────────────────
+// ── Section 2: Funnel ─────────────────────────────────────────────────────────
 
-function FunnelSection({ jobs, breakdown }: { jobs: AnalyticsJob[]; breakdown: BreakdownItem[] }) {
-  const isDark  = useIsDark()
-  const stages  = computeFunnelStages(jobs as unknown as Parameters<typeof computeFunnelStages>[0])
-  const perDay  = computeJobsPerDay(jobs)
+function FunnelSection({ perDay, funnelStages, prefilterReasons }: {
+  perDay: DayCount[]
+  funnelStages: FunnelStage[]
+  prefilterReasons: PrefilterReason[]
+}) {
+  const isDark = useIsDark()
 
   const tooltipStyle = {
     contentStyle: {
@@ -96,8 +128,8 @@ function FunnelSection({ jobs, breakdown }: { jobs: AnalyticsJob[]; breakdown: B
     itemStyle: { fontSize: 12 },
   }
 
-  const axisColor = isDark ? '#71717a' : '#9ca3af'
-  const gridColor = isDark ? '#27272a' : '#f3f4f6'
+  const axisColor  = isDark ? '#71717a' : '#9ca3af'
+  const gridColor  = isDark ? '#27272a' : '#f3f4f6'
   const yAxisColor = isDark ? '#a1a1aa' : '#71717a'
 
   return (
@@ -106,12 +138,12 @@ function FunnelSection({ jobs, breakdown }: { jobs: AnalyticsJob[]; breakdown: B
         <Card>
           <p className="mb-3 text-xs font-medium text-zinc-500 dark:text-zinc-400">Conversion by Stage</p>
           <ResponsiveContainer width="100%" height={220}>
-            <BarChart data={stages} layout="vertical" margin={{ left: 8, right: 40, top: 4, bottom: 4 }}>
+            <BarChart data={funnelStages} layout="vertical" margin={{ left: 8, right: 40, top: 4, bottom: 4 }}>
               <XAxis type="number" hide />
               <YAxis type="category" dataKey="stage" width={130} tick={{ fill: yAxisColor, fontSize: 12 }} axisLine={false} tickLine={false} />
               <Tooltip {...tooltipStyle} formatter={(v, _n, p) => [`${v as number} (${(p.payload as { pct: number }).pct}%)`, 'Jobs']} />
               <Bar dataKey="count" fill="#6366f1" radius={[0, 4, 4, 0]}>
-                {stages.map((_, i) => <Cell key={i} fill={['#6366f1','#818cf8','#a5b4fc','#c7d2fe'][i]} />)}
+                {funnelStages.map((_, i) => <Cell key={i} fill={['#6366f1','#818cf8','#a5b4fc','#c7d2fe'][i]} />)}
               </Bar>
             </BarChart>
           </ResponsiveContainer>
@@ -137,7 +169,7 @@ function FunnelSection({ jobs, breakdown }: { jobs: AnalyticsJob[]; breakdown: B
         <Card>
           <p className="mb-3 text-xs font-medium text-zinc-500 dark:text-zinc-400">Pre-filter Discard Reasons</p>
           <HorizontalBars
-            data={breakdown.map(b => ({ label: b.label, count: b.count }))}
+            data={prefilterReasons.map(r => ({ label: r.label, count: r.count }))}
             emptyText="No discards yet."
           />
         </Card>
@@ -148,11 +180,8 @@ function FunnelSection({ jobs, breakdown }: { jobs: AnalyticsJob[]; breakdown: B
 
 // ── Section 3: Scoring ────────────────────────────────────────────────────────
 
-function ScoringSection({ evals }: { evals: AnalyticsEval[] }) {
-  const isDark  = useIsDark()
-  const dist    = computeScoreDistribution(evals)
-  const dims    = computeDimensionAverages(evals)
-  const dimData = dims.map(d => ({ dimension: d.dimension, avg: d.avg ?? 0 }))
+function ScoringSection({ scoreDist, dimAvgs }: { scoreDist: ScoreBucket[]; dimAvgs: DimensionAvg[] }) {
+  const isDark = useIsDark()
 
   const tooltipStyle = {
     contentStyle: {
@@ -166,6 +195,7 @@ function ScoringSection({ evals }: { evals: AnalyticsEval[] }) {
 
   const axisColor  = isDark ? '#71717a' : '#9ca3af'
   const yAxisColor = isDark ? '#a1a1aa' : '#71717a'
+  const dimData    = dimAvgs.map(d => ({ dimension: d.dimension, avg: d.avg ?? 0 }))
 
   return (
     <Section title="Scoring">
@@ -173,13 +203,13 @@ function ScoringSection({ evals }: { evals: AnalyticsEval[] }) {
         <Card>
           <p className="mb-3 text-xs font-medium text-zinc-500 dark:text-zinc-400">ATS Score Distribution</p>
           <ResponsiveContainer width="100%" height={220}>
-            <BarChart data={dist} margin={{ left: 4, right: 12, top: 4, bottom: 4 }}>
+            <BarChart data={scoreDist} margin={{ left: 4, right: 12, top: 4, bottom: 4 }}>
               <XAxis dataKey="range" tick={{ fill: axisColor, fontSize: 11 }} axisLine={false} tickLine={false} />
               <YAxis tick={{ fill: axisColor, fontSize: 11 }} axisLine={false} tickLine={false} width={28} />
               <Tooltip {...tooltipStyle} />
-              <Bar dataKey="QUALIFIED"    stackId="a" fill="#22c55e" />
-              <Bar dataKey="AMBIGUOUS"    stackId="a" fill="#f59e0b" />
-              <Bar dataKey="DISQUALIFIED" stackId="a" fill="#ef4444" radius={[4, 4, 0, 0]} />
+              <Bar dataKey="qualified"    stackId="a" fill="#22c55e" />
+              <Bar dataKey="ambiguous"    stackId="a" fill="#f59e0b" />
+              <Bar dataKey="disqualified" stackId="a" fill="#ef4444" radius={[4, 4, 0, 0]} />
             </BarChart>
           </ResponsiveContainer>
         </Card>
@@ -202,43 +232,46 @@ function ScoringSection({ evals }: { evals: AnalyticsEval[] }) {
 
 // ── Section 4: Discovery ──────────────────────────────────────────────────────
 
-function HorizontalBars({ data, emptyText }: {
-  data: { label: string; count: number }[]
-  emptyText: string
+function DiscoverySection({ missingSkills, topCompanies, hardGatedCompanies }: {
+  missingSkills:    SkillCount[]
+  topCompanies:     CompanyCount[]
+  hardGatedCompanies: HardGatedCompany[]
 }) {
-  if (data.length === 0) return <p className="text-xs text-zinc-500">{emptyText}</p>
-  const max = data[0].count
-  return (
-    <div className="space-y-3">
-      {data.map((item, i) => (
-        <div key={i}>
-          <div className="mb-1 flex justify-between text-xs">
-            <span className="text-zinc-700 dark:text-zinc-300">{item.label}</span>
-            <span className="tabular-nums text-zinc-500">{item.count}</span>
-          </div>
-          <div className="h-1.5 rounded-full bg-gray-200 dark:bg-zinc-800">
-            <div className="h-1.5 rounded-full bg-indigo-500" style={{ width: `${(item.count / max) * 100}%` }} />
-          </div>
-        </div>
-      ))}
-    </div>
-  )
-}
-
-function DiscoverySection({ jobs, evals }: { jobs: AnalyticsJob[]; evals: AnalyticsEval[] }) {
-  const skills    = computeTopMissingSkills(evals, 10)
-  const companies = computeTopCompanies(jobs, 10)
-
   return (
     <Section title="Discovery">
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <Card>
           <p className="mb-4 text-xs font-medium text-zinc-500 dark:text-zinc-400">Top Missing Skills</p>
-          <HorizontalBars data={skills.map(s => ({ label: s.skill, count: s.count }))}       emptyText="No evaluation data yet." />
+          <HorizontalBars data={missingSkills.map(s => ({ label: s.skill, count: s.count }))} emptyText="No evaluation data yet." />
         </Card>
         <Card>
           <p className="mb-4 text-xs font-medium text-zinc-500 dark:text-zinc-400">Top Qualified Companies</p>
-          <HorizontalBars data={companies.map(c => ({ label: c.company, count: c.count }))}  emptyText="No qualified jobs yet." />
+          <HorizontalBars data={topCompanies.map(c => ({ label: c.company, count: c.count }))} emptyText="No qualified jobs yet." />
+        </Card>
+        <Card className="lg:col-span-2">
+          <p className="mb-4 text-xs font-medium text-zinc-500 dark:text-zinc-400">
+            Companies Blocked by Hard Gate
+            <span className="ml-1.5 font-normal text-zinc-400 dark:text-zinc-600">(LLM-evaluated — sponsorship, clearance, ITAR)</span>
+          </p>
+          {hardGatedCompanies.length === 0 ? (
+            <p className="text-xs text-zinc-500">No hard-gate rejections yet.</p>
+          ) : (
+            <div className="space-y-2">
+              {hardGatedCompanies.map((c, i) => (
+                <div key={i} className="flex items-start justify-between gap-4">
+                  <div className="min-w-0">
+                    <span className="text-xs font-medium text-zinc-700 dark:text-zinc-300">{c.company}</span>
+                    {c.top_phrase && (
+                      <p className="mt-0.5 text-xs text-zinc-400 dark:text-zinc-500 truncate" title={c.top_phrase}>
+                        {c.top_phrase}
+                      </p>
+                    )}
+                  </div>
+                  <span className="shrink-0 tabular-nums text-xs text-zinc-500">{c.count} {c.count === 1 ? 'job' : 'jobs'}</span>
+                </div>
+              ))}
+            </div>
+          )}
         </Card>
       </div>
     </Section>
@@ -247,13 +280,13 @@ function DiscoverySection({ jobs, evals }: { jobs: AnalyticsJob[]; evals: Analyt
 
 // ── Root ──────────────────────────────────────────────────────────────────────
 
-export function AnalyticsSections({ jobs, evals, breakdown }: Props) {
+export function AnalyticsSections({ overview, perDay, funnelStages, prefilterReasons, scoreDist, dimAvgs, missingSkills, topCompanies, hardGatedCompanies }: Props) {
   return (
     <div className="space-y-10">
-      <OverviewSection jobs={jobs} />
-      <FunnelSection   jobs={jobs} breakdown={breakdown} />
-      <ScoringSection  evals={evals} />
-      <DiscoverySection jobs={jobs} evals={evals} />
+      <OverviewSection overview={overview} />
+      <FunnelSection   perDay={perDay} funnelStages={funnelStages} prefilterReasons={prefilterReasons} />
+      <ScoringSection  scoreDist={scoreDist} dimAvgs={dimAvgs} />
+      <DiscoverySection missingSkills={missingSkills} topCompanies={topCompanies} hardGatedCompanies={hardGatedCompanies} />
     </div>
   )
 }

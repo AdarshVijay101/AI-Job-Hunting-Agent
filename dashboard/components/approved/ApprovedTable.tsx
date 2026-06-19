@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useMemo, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { useRouter, usePathname } from 'next/navigation'
 import { ExternalLink, ChevronUp, ChevronDown, ChevronsUpDown, Download } from 'lucide-react'
 import { SlidePanel } from '@/components/ui/SlidePanel'
@@ -9,17 +9,19 @@ import { EmptyState } from '@/components/ui/EmptyState'
 import { Pagination } from '@/components/ui/Pagination'
 import { DateRangePicker } from '@/components/ui/DateRangePicker'
 import { ProofDrawer } from '@/components/proof/ProofDrawer'
-import {
-  filterApprovedJobs, sortApprovedJobs,
-  type ApprovedJob, type ApprovedFilters, type SortColumn, type SortDir,
-} from '@/lib/utils/approved'
-import { formatScore, formatDate, formatDateIso } from '@/lib/utils/transforms'
-import { exportToCsv } from '@/lib/utils/export'
+import { getStageStyle, STAGE_OPTIONS } from '@/lib/ui/status-styles'
+import { formatScore, formatDate } from '@/lib/utils/transforms'
+import type { ApprovedJob, ApprovedFilters, SortColumn, SortDir } from '@/lib/utils/approved'
 
 interface Props {
   jobs: ApprovedJob[]
+  total: number
   sources: string[]
   initialFilters?: ApprovedFilters
+  initialPage?: number
+  initialPageSize?: number
+  initialSort?: SortColumn
+  initialDir?: SortDir
 }
 
 function ScoreBar({ label, value }: { label: string; value: number | null }) {
@@ -31,10 +33,7 @@ function ScoreBar({ label, value }: { label: string; value: number | null }) {
         <span className="tabular-nums text-zinc-700 dark:text-zinc-300">{formatScore(value)}</span>
       </div>
       <div className="h-1.5 rounded-full bg-gray-200 dark:bg-zinc-800">
-        <div
-          className="h-1.5 rounded-full bg-indigo-500"
-          style={{ width: `${v}%` }}
-        />
+        <div className="h-1.5 rounded-full bg-indigo-500" style={{ width: `${v}%` }} />
       </div>
     </div>
   )
@@ -51,7 +50,19 @@ function StringList({ items, emptyText }: { items: string[] | null; emptyText: s
   )
 }
 
-function JobDetail({ job }: { job: ApprovedJob }) {
+function JobDetail({
+  job,
+  notesValue,
+  notesSaved,
+  onNotesChange,
+  onSaveNotes,
+}: {
+  job: ApprovedJob
+  notesValue: string
+  notesSaved: boolean
+  onNotesChange: (v: string) => void
+  onSaveNotes: () => void
+}) {
   return (
     <div className="space-y-5">
       <div className="flex items-start justify-between gap-3">
@@ -143,6 +154,30 @@ function JobDetail({ job }: { job: ApprovedJob }) {
         </div>
       )}
 
+      {/* Notes — editable */}
+      <div>
+        <div className="mb-1 flex items-center justify-between">
+          <p className="text-xs font-medium uppercase tracking-wider text-zinc-500">Notes</p>
+          <div className="flex items-center gap-2">
+            {notesSaved && <span className="text-xs text-green-500 dark:text-green-400">Saved</span>}
+            <button
+              onClick={onSaveNotes}
+              disabled={notesValue === (job.notes ?? '')}
+              className="h-5 rounded bg-indigo-600 px-2 text-xs font-medium text-white hover:bg-indigo-500 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+            >
+              Save
+            </button>
+          </div>
+        </div>
+        <textarea
+          value={notesValue}
+          onChange={e => onNotesChange(e.target.value)}
+          rows={3}
+          placeholder="Add your notes…"
+          className="w-full rounded border border-gray-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 px-2 py-1.5 text-xs text-zinc-700 dark:text-zinc-200 placeholder-zinc-400 dark:placeholder-zinc-600 resize-y focus:outline-none focus:ring-1 focus:ring-indigo-500"
+        />
+      </div>
+
       {job.jd && (
         <div>
           <p className="mb-2 text-xs font-medium uppercase tracking-wider text-zinc-500">Job Description</p>
@@ -160,6 +195,7 @@ const COLUMNS: { key: SortColumn | null; label: string }[] = [
   { key: null,           label: 'Source' },
   { key: 'ats_score',    label: 'Score' },
   { key: 'decision',     label: 'Decision' },
+  { key: null,           label: 'Stage' },
   { key: 'posted_at',    label: 'Posted' },
   { key: 'evaluated_at', label: 'Evaluated' },
 ]
@@ -172,67 +208,144 @@ function SortIcon({ column, sortCol, sortDir }: { column: SortColumn | null; sor
     : <ChevronDown size={12} className="text-indigo-500 dark:text-indigo-400" />
 }
 
-export function ApprovedTable({ jobs, sources, initialFilters = {} }: Props) {
+export function ApprovedTable({
+  jobs,
+  total,
+  sources,
+  initialFilters = {},
+  initialPage = 1,
+  initialPageSize = 25,
+  initialSort = 'ats_score',
+  initialDir = 'desc',
+}: Props) {
   const router   = useRouter()
   const pathname = usePathname()
+
   const [filters, setFilters]         = useState<ApprovedFilters>(initialFilters)
-  const [page, setPage]               = useState(1)
-  const [pageSize, setPageSize]       = useState(20)
+  const [searchText, setSearchText]   = useState(initialFilters.search ?? '')
+  const [page, setPage]               = useState(initialPage)
+  const [pageSize, setPageSize]       = useState(initialPageSize)
+  const [sortCol, setSortCol]         = useState<SortColumn>(initialSort)
+  const [sortDir, setSortDir]         = useState<SortDir>(initialDir)
   const [selected, setSelected]       = useState<ApprovedJob | null>(null)
   const [proofEvalId, setProofEvalId] = useState<string | null>(null)
-  const [sortCol, setSortCol]         = useState<SortColumn>('ats_score')
-  const [sortDir, setSortDir]         = useState<SortDir>('desc')
-
-  const filtered = useMemo(() => {
-    const f = filterApprovedJobs(jobs, filters)
-    return sortApprovedJobs(f, sortCol, sortDir)
-  }, [jobs, filters, sortCol, sortDir])
-
-  const paginated = useMemo(
-    () => filtered.slice((page - 1) * pageSize, page * pageSize),
-    [filtered, page, pageSize]
-  )
+  const [stageMap, setStageMap]     = useState<Record<string, string>>({})
+  const [notesValue, setNotesValue] = useState<string>('')
+  const [notesSaved, setNotesSaved] = useState(false)
+  const debounceRef   = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const savedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   useEffect(() => {
-    const p = new URLSearchParams()
-    if (filters.search)         p.set('search',       filters.search)
-    if (filters.source)         p.set('source',       filters.source)
-    if (filters.decision)       p.set('decision',     filters.decision)
-    if (filters.evaluatedFrom)  p.set('eval_from',    filters.evaluatedFrom)
-    if (filters.evaluatedTo)    p.set('eval_to',      filters.evaluatedTo)
-    if (filters.postedFrom)     p.set('posted_from',  filters.postedFrom)
-    if (filters.postedTo)       p.set('posted_to',    filters.postedTo)
-    const qs = p.toString()
+    if (selected) setNotesValue(selected.notes ?? '')
+    setNotesSaved(false)
+  }, [selected?.job_id])
+
+  function pushUrl(f: ApprovedFilters, p: number, ps: number, sc: SortColumn, sd: SortDir) {
+    const params = new URLSearchParams()
+    if (f.search)         params.set('search',       f.search)
+    if (f.source)         params.set('source',       f.source)
+    if (f.decision)       params.set('decision',     f.decision)
+    if (f.stage)          params.set('stage',        f.stage)
+    if (f.evaluatedFrom)  params.set('eval_from',    f.evaluatedFrom)
+    if (f.evaluatedTo)    params.set('eval_to',      f.evaluatedTo)
+    if (f.postedFrom)     params.set('posted_from',  f.postedFrom)
+    if (f.postedTo)       params.set('posted_to',    f.postedTo)
+    if (p > 1)            params.set('page',         String(p))
+    if (ps !== 25)        params.set('page_size',    String(ps))
+    if (sc !== 'ats_score') params.set('sort',       sc)
+    if (sd !== 'desc')    params.set('dir',          sd)
+    const qs = params.toString()
     router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false })
-  }, [filters, pathname, router])
+  }
 
   function updateFilters(updater: (f: ApprovedFilters) => ApprovedFilters) {
-    setFilters(updater)
+    const next = updater(filters)
+    setFilters(next)
+    pushUrl(next, 1, pageSize, sortCol, sortDir)
     setPage(1)
+  }
+
+  function handleSearchChange(value: string) {
+    setSearchText(value)
+    if (debounceRef.current) clearTimeout(debounceRef.current)
+    debounceRef.current = setTimeout(() => {
+      const next = { ...filters, search: value || undefined }
+      setFilters(next)
+      pushUrl(next, 1, pageSize, sortCol, sortDir)
+      setPage(1)
+    }, 300)
   }
 
   function handleSort(col: SortColumn | null) {
     if (!col) return
-    if (col === sortCol) setSortDir(d => d === 'asc' ? 'desc' : 'asc')
-    else { setSortCol(col); setSortDir('desc') }
+    const nextDir: SortDir = col === sortCol && sortDir === 'desc' ? 'asc' : 'desc'
+    setSortCol(col)
+    setSortDir(nextDir)
+    pushUrl(filters, 1, pageSize, col, nextDir)
+    setPage(1)
+  }
+
+  function handlePage(p: number) {
+    setPage(p)
+    pushUrl(filters, p, pageSize, sortCol, sortDir)
+  }
+
+  function handlePageSize(ps: number) {
+    setPageSize(ps)
+    pushUrl(filters, 1, ps, sortCol, sortDir)
     setPage(1)
   }
 
   function handleExport() {
-    exportToCsv(filtered, [
-      { header: 'Company',   value: r => r.company_name ?? '' },
-      { header: 'Role',      value: r => r.job_title ?? '' },
-      { header: 'Location',  value: r => r.location ?? '' },
-      { header: 'Source',    value: r => r.source },
-      { header: 'Score',     value: r => r.ats_score.toString() },
-      { header: 'Decision',  value: r => r.decision },
-      { header: 'Posted',    value: r => formatDateIso(r.posted_at) },
-      { header: 'Evaluated', value: r => formatDateIso(r.evaluated_at) },
-      { header: 'Link',      value: r => r.listing_link ?? '' },
-    ], 'approved-jobs.csv')
+    const params = new URLSearchParams()
+    if (filters.search)        params.set('search',      filters.search)
+    if (filters.source)        params.set('source',      filters.source)
+    if (filters.decision)      params.set('decision',    filters.decision)
+    if (filters.stage)         params.set('stage',       filters.stage)
+    if (filters.evaluatedFrom) params.set('eval_from',   filters.evaluatedFrom)
+    if (filters.evaluatedTo)   params.set('eval_to',     filters.evaluatedTo)
+    if (filters.postedFrom)    params.set('posted_from', filters.postedFrom)
+    if (filters.postedTo)      params.set('posted_to',   filters.postedTo)
+    params.set('sort', sortCol)
+    params.set('dir', sortDir)
+    window.location.href = `/api/approved/export?${params.toString()}`
   }
 
-  const hasFilters = !!(filters.search || filters.source || filters.decision || filters.evaluatedFrom || filters.evaluatedTo || filters.postedFrom || filters.postedTo)
+  async function handleStageChange(jobId: string, newStage: string) {
+    const prev = stageMap[jobId] ?? jobs.find(j => j.job_id === jobId)?.application_stage ?? 'saved'
+    setStageMap(m => ({ ...m, [jobId]: newStage }))
+    const res = await fetch(`/api/jobs/${jobId}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ application_stage: newStage }),
+    })
+    if (!res.ok) {
+      setStageMap(m => ({ ...m, [jobId]: prev }))
+    } else {
+      setStageMap(m => { const n = { ...m }; delete n[jobId]; return n })
+      router.refresh()
+    }
+  }
+
+  async function handleSaveNotes() {
+    if (!selected) return
+    const res = await fetch(`/api/jobs/${selected.job_id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ notes: notesValue }),
+    })
+    if (res.ok) {
+      setSelected(prev => prev ? { ...prev, notes: notesValue } : null)
+      setNotesSaved(true)
+      if (savedTimerRef.current) clearTimeout(savedTimerRef.current)
+      savedTimerRef.current = setTimeout(() => setNotesSaved(false), 2000)
+      router.refresh()
+    }
+  }
+
+  useEffect(() => { setSearchText(filters.search ?? '') }, [filters.search])
+
+  const hasFilters = !!(filters.search || filters.source || filters.decision || filters.stage || filters.evaluatedFrom || filters.evaluatedTo || filters.postedFrom || filters.postedTo)
 
   const inputCls = 'h-7 rounded border border-gray-300 bg-white px-2 text-xs text-zinc-700 placeholder-zinc-400 focus:outline-none focus:ring-1 focus:ring-indigo-500 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200 dark:placeholder-zinc-600'
 
@@ -243,46 +356,50 @@ export function ApprovedTable({ jobs, sources, initialFilters = {} }: Props) {
         <input
           type="text"
           placeholder="Company / Role…"
-          value={filters.search ?? ''}
-          onChange={e => updateFilters(f => ({ ...f, search: e.target.value }))}
+          value={searchText}
+          onChange={e => handleSearchChange(e.target.value)}
           className={inputCls}
         />
 
-        <select
-          value={filters.source ?? ''}
-          onChange={e => updateFilters(f => ({ ...f, source: e.target.value }))}
-          className={inputCls}
-        >
+        <select value={filters.source ?? ''} onChange={e => updateFilters(f => ({ ...f, source: e.target.value || undefined }))} className={inputCls}>
           <option value="">All sources</option>
           {sources.map(s => <option key={s} value={s}>{s}</option>)}
         </select>
 
-        <select
-          value={filters.decision ?? ''}
-          onChange={e => updateFilters(f => ({ ...f, decision: e.target.value }))}
-          className={inputCls}
-        >
+        <select value={filters.decision ?? ''} onChange={e => updateFilters(f => ({ ...f, decision: e.target.value || undefined }))} className={inputCls}>
           <option value="">All decisions</option>
           <option value="QUALIFIED">Qualified</option>
           <option value="AMBIGUOUS">Ambiguous</option>
+        </select>
+
+        <select value={filters.stage ?? ''} onChange={e => updateFilters(f => ({ ...f, stage: e.target.value || undefined }))} className={inputCls}>
+          <option value="">All stages</option>
+          {STAGE_OPTIONS.map(s => (
+            <option key={s} value={s}>{s.replace('_', ' ')}</option>
+          ))}
         </select>
 
         <DateRangePicker
           label="Evaluated"
           from={filters.evaluatedFrom}
           to={filters.evaluatedTo}
-          onChange={(from, to) => updateFilters(f => ({ ...f, evaluatedFrom: from, evaluatedTo: to }))}
+          onChange={(from, to) => updateFilters(f => ({ ...f, evaluatedFrom: from || undefined, evaluatedTo: to || undefined }))}
         />
         <DateRangePicker
           label="Posted"
           from={filters.postedFrom}
           to={filters.postedTo}
-          onChange={(from, to) => updateFilters(f => ({ ...f, postedFrom: from, postedTo: to }))}
+          onChange={(from, to) => updateFilters(f => ({ ...f, postedFrom: from || undefined, postedTo: to || undefined }))}
         />
 
         {hasFilters && (
           <button
-            onClick={() => { setFilters({}); setPage(1) }}
+            onClick={() => {
+              setFilters({})
+              setSearchText('')
+              setPage(1)
+              pushUrl({}, 1, pageSize, sortCol, sortDir)
+            }}
             className="h-7 rounded border border-gray-300 bg-white px-2 text-xs text-zinc-500 hover:text-zinc-900 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-400 dark:hover:text-zinc-100 transition-colors"
           >
             Clear
@@ -290,10 +407,10 @@ export function ApprovedTable({ jobs, sources, initialFilters = {} }: Props) {
         )}
 
         <div className="ml-auto flex items-center gap-2">
-          <span className="text-xs text-zinc-500">{filtered.length} job{filtered.length !== 1 ? 's' : ''}</span>
+          <span className="text-xs text-zinc-500">{total} job{total !== 1 ? 's' : ''}</span>
           <button
             onClick={handleExport}
-            disabled={filtered.length === 0}
+            disabled={total === 0}
             className="flex items-center gap-1 h-7 rounded border border-gray-300 bg-white px-2 text-xs text-zinc-500 hover:text-zinc-900 disabled:opacity-40 disabled:cursor-not-allowed dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-400 dark:hover:text-zinc-100 transition-colors"
           >
             <Download size={11} /> Export
@@ -302,11 +419,11 @@ export function ApprovedTable({ jobs, sources, initialFilters = {} }: Props) {
       </div>
 
       {/* Table */}
-      {filtered.length === 0 ? (
+      {jobs.length === 0 ? (
         <EmptyState title={hasFilters ? 'No jobs match these filters' : 'No approved jobs yet'} />
       ) : (
         <>
-          <div className="rounded-lg border border-gray-200 dark:border-zinc-800 bg-white dark:bg-zinc-900/50 overflow-hidden">
+          <div className="rounded-lg border border-gray-200 dark:border-zinc-800 bg-white dark:bg-zinc-900/50 overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b border-gray-200 dark:border-zinc-800">
@@ -325,7 +442,7 @@ export function ApprovedTable({ jobs, sources, initialFilters = {} }: Props) {
                 </tr>
               </thead>
               <tbody>
-                {paginated.map(job => (
+                {jobs.map(job => (
                   <tr
                     key={job.job_id}
                     onClick={() => setSelected(job)}
@@ -351,6 +468,17 @@ export function ApprovedTable({ jobs, sources, initialFilters = {} }: Props) {
                     <td className="px-4 py-3 text-xs text-zinc-500 dark:text-zinc-400">{job.source}</td>
                     <td className="px-4 py-3 text-xs tabular-nums text-zinc-700 dark:text-zinc-200">{formatScore(job.ats_score)}</td>
                     <td className="px-4 py-3"><Badge value={job.decision} /></td>
+                    <td className="px-4 py-3" onClick={e => e.stopPropagation()}>
+                      <select
+                        value={stageMap[job.job_id] ?? job.application_stage}
+                        onChange={e => handleStageChange(job.job_id, e.target.value)}
+                        className={`h-6 rounded border px-1.5 text-xs focus:outline-none focus:ring-1 focus:ring-indigo-500 ${getStageStyle(stageMap[job.job_id] ?? job.application_stage)}`}
+                      >
+                        {STAGE_OPTIONS.map(s => (
+                          <option key={s} value={s}>{s.replace('_', ' ')}</option>
+                        ))}
+                      </select>
+                    </td>
                     <td className="px-4 py-3 text-xs text-zinc-500 dark:text-zinc-400">{formatDate(job.posted_at)}</td>
                     <td className="px-4 py-3 text-xs text-zinc-500 dark:text-zinc-400">{formatDate(job.evaluated_at)}</td>
                   </tr>
@@ -358,13 +486,7 @@ export function ApprovedTable({ jobs, sources, initialFilters = {} }: Props) {
               </tbody>
             </table>
           </div>
-          <Pagination
-            total={filtered.length}
-            page={page}
-            pageSize={pageSize}
-            onPage={setPage}
-            onPageSize={setPageSize}
-          />
+          <Pagination total={total} page={page} pageSize={pageSize} onPage={handlePage} onPageSize={handlePageSize} />
         </>
       )}
 
@@ -375,7 +497,13 @@ export function ApprovedTable({ jobs, sources, initialFilters = {} }: Props) {
       >
         {selected && (
           <>
-            <JobDetail job={selected} />
+            <JobDetail
+              job={selected}
+              notesValue={notesValue}
+              notesSaved={notesSaved}
+              onNotesChange={setNotesValue}
+              onSaveNotes={handleSaveNotes}
+            />
             {selected.evaluation_id && (
               <div className="mt-4 border-t border-gray-200 dark:border-zinc-800 pt-4">
                 <button

@@ -1,4 +1,4 @@
-create or replace view v_openclaw_pending_jobs as
+create or replace view v_pending_jobs as
 select
     j.id,
     j.job_id,

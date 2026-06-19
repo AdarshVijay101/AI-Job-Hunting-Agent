@@ -144,6 +144,8 @@ Affects all five table pages: Approved Jobs, All Jobs, ATS Summary, Runs, and an
 
 **Relationship to Application Tracker (#14):** QUALIFIED and AMBIGUOUS jobs currently have no cleanup path — they accumulate unboundedly. #14 unlocks a cleanup rule for acted-on approved jobs. Without it, even with server-side pagination the Approved Jobs table grows without bound.
 
+**Implementation:** Applied to `/jobs`, `/approved`, and `/ats-summary` pages. Server components read all URL params (filters + sort + page + page_size) via `parseJobsParams` / `parseApprovedParams` / `parseAtsSummaryParams` pure utility functions. Supabase queries use `.range()` for the page slice and `{ count: 'exact', head: true }` for the total. For `/jobs`, evaluations are fetched only for the current page's job IDs (`.in('job_id', ids)`). Client table components replaced `useMemo` filter/sort with `router.replace()` on every interaction; text search debounced 300 ms to avoid a server round-trip per keystroke. Streaming export routes at `/api/jobs/export`, `/api/approved/export`, `/api/ats-summary/export` batch-fetch all matching rows in 1,000-row chunks and return `text/csv`. Page size options changed to 25/50/100. Fixed a `Pagination` component bug where `onPageSize` and `onPage(1)` were both called on size change, causing the second call to overwrite the URL with stale state. Commits on `dev-phase2.1`.
+
 ---
 
 #### Pagination approach: Offset vs Cursor
@@ -272,56 +274,39 @@ This is acceptable for a single-user personal deployment on a private network, b
 
 ---
 
-### 19. Job Search Configuration UI
+### 19. Job Search Configuration UI ✅ Done
 
 **What:** Search terms (`titleSearch`), excluded titles (`titleExclusionSearch`), and target locations (`locationSearch`) are currently configurable only through the OpenClaw agent's `~apify-titles`, `~apify-exclude-titles`, and `~apify-locations` commands — which require the user to understand the agent interface. For a product, these should be configurable in the dashboard itself.
 
-**What this involves:**
-- A new **Settings** page in the dashboard sidebar
-- Three editable list inputs (add/remove items) for title search terms, excluded titles, and locations
-- An API route (`/api/settings/search`) that writes changes to `config/agent.yaml`
-
-**Security note:** Writing to the filesystem from a web API route is safe for a single-user local deployment, but in a hosted product this config must move to the database (per-user config row) rather than a flat file.
-
-**Related config not in the dashboard:**
-- `fit_threshold` (minimum ATS score to consider qualified) — currently in `config/openclaw.yaml`, only changeable via agent
-- `max_jobs_per_run` — same
-
 **Impact:** Medium — significantly improves usability for non-technical users who don't have access to the OpenClaw agent interface.
 
-**Effort:** Medium — new page + API route + file write logic. Reads are simple (parse YAML); writes require regex-safe YAML manipulation.
+**Effort:** Medium — new page + API route + DB writes.
+
+**Implementation:** Config moved entirely off the filesystem into a `pipeline_config` Supabase table (three rows keyed `apify`, `pipeline`, `profile`, each holding a JSONB blob). Both the Python pipeline (`src/config_loader.py`) and the Next.js dashboard read from and write to this table. The Settings page (`/settings`) has three collapsible `SectionCard` components — Apify (search terms, excluded titles, locations, extra run inputs), Pipeline (LLM settings, job limits, concurrency), and Profile (eligibility flags). Each section has its own Save button that calls `PATCH /api/config/[key]` and triggers `router.refresh()`. `actor_id` is kept as a constant in `apify_client.py` since it is coupled to field normalization. `phrase_lists.yaml` remains file-based. Legacy `config/agent.yaml`, `config/pipeline.yaml`, and `config/profile.yaml` are superseded but kept for reference.
 
 ---
 
-### 14. Application Tracker
+### 14. Application Tracker ✅ Done
 
-**What:** Add an `application_stage` column to the `jobs` table that lets the user tag each QUALIFIED or AMBIGUOUS job with where it is in their job search process. Displayed as a dropdown in the Approved Jobs table and slide panel.
-
-**Why it's needed:** QUALIFIED and AMBIGUOUS jobs currently have no cleanup path — the cleanup page explicitly excludes them. At 847 approved jobs in one week (~120/day), the Approved Jobs table grows indefinitely with no way to prune acted-on jobs. The Application Tracker unlocks a new cleanup rule: delete QUALIFIED/AMBIGUOUS jobs where the stage is terminal (rejected, withdrawn) and older than N days.
+**What:** `application_stage` column on `jobs` with 7 values: `saved` (default), `applied`, `interviewing`, `offered`, `rejected`, `withdrawn`, `not_applied`. Editable from the dashboard; surfaced across all three table pages and the ProofDrawer.
 
 **Stages:**
 ```
-saved → applied → phone_screen → interviewing → offer_received
-                                              → rejected
-                                              → withdrawn
+saved → applied → interviewing → offered
+                              → rejected
+     → not_applied (decided not to pursue after review)
+     → withdrawn
 ```
-`saved` is the default for any newly approved job (replaces the current implicit "do nothing" state). Terminal stages (`rejected`, `withdrawn`) are safe to archive via the cleanup page.
 
-**What it unlocks:**
-- Cleanup page gets a new rule: *QUALIFIED/AMBIGUOUS jobs where `application_stage IN ('rejected', 'withdrawn')` older than N days* — first time the Approved Jobs table has a pruning mechanism
-- Visibility into your actual funnel: how many saved → applied → interviews → offers
-- Natural home for the existing `is_bookmarked` flag (bookmarked = saved, effectively)
+**What was built:**
+- **Schema:** `add_application_stage.sql` adds the column with a `CHECK` constraint. `update_ranked_jobs_view.sql` and `update_ats_summary_view.sql` add `application_stage` (and `notes`) to the two dashboard views.
+- **API:** `PATCH /api/jobs/[id]` — accepts `{ application_stage?, notes? }`, validates stage against the allowlist, masks DB error strings.
+- **Approved Jobs:** Inline editable stage `<select>` in each table row (optimistic update, reverts on error). Stage filter in toolbar (server-side). Editable notes `<textarea>` in slide panel (300 ms debounce, "Saved" flash).
+- **All Jobs / ATS Summary:** Read-only stage badge using colour-coded styles (`saved`→indigo, `applied`→blue, `interviewing`→amber, `offered`→green, `rejected`→red, `withdrawn`/`not_applied`→gray).
+- **ProofDrawer:** Displays notes read-only in the header when non-empty.
+- **Cleanup page:** New "Terminal Applications" rule — prunes `rejected | withdrawn | not_applied` jobs older than N days (default 30). Own counter and Delete button, same UX as existing rules.
 
-**Schema change:** One new `application_stage` column on `jobs` with a `CHECK` constraint on the allowed values. Default: `'saved'`. The `is_bookmarked` column stays — it means something slightly different (pinned/starred, not stage).
-
-**Dashboard changes:**
-- Approved Jobs table: inline stage dropdown on each row (or in the slide panel)
-- Cleanup page: new rule card for terminal-stage approved jobs
-- Analytics page: funnel chart of stage distribution
-
-**Impact:** High — permanently solves approved job accumulation; also gives real visibility into the job search funnel.
-
-**Effort:** Medium — migration + API route to update stage + dropdown in ApprovedTable + new cleanup rule.
+**Impact:** High — permanently solves approved job accumulation; also gives the user a lightweight CRM layer on top of the pipeline.
 
 ---
 
@@ -362,10 +347,10 @@ Optionally: add a CSV export retention policy that auto-deletes `outputs/opencla
 | 10 | Light/Dark mode toggle | Low | Medium | Dashboard | ✅ Done |
 | 11 | Switch to full light mode | Low | Low–Medium | Dashboard | ✅ Superseded by #10 |
 | 12 | Dashboard cleanup page | Medium | Medium | Dashboard | ✅ Done |
-| 13 | Server-side pagination (fix 1000-row cap) | High | Medium | Dashboard | Pending |
-| 14 | Application Tracker (stage tagging for approved jobs) | High | Medium | Dashboard | Pending |
+| 13 | Server-side pagination (fix 1000-row cap) | High | Medium | Dashboard | ✅ Done |
+| 14 | Application Tracker (stage tagging for approved jobs) | High | Medium | Dashboard | ✅ Done |
 | 15 | Authentication & Access Control | Critical | Medium | Product | Pending |
 | 16 | API error response sanitization | Medium | Low | Product / Security | Pending |
 | 17 | HTTPS / TLS enforcement | Critical | Low (infra) | Product / Security | Pending |
 | 18 | Multi-resume / multi-profile support | High | High | Product | Pending |
-| 19 | Job search configuration UI | Medium | Medium | Product / UX | Pending |
+| 19 | Job search configuration UI | Medium | Medium | Product / UX | ✅ Done |

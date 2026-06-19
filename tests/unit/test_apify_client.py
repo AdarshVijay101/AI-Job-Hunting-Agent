@@ -1,8 +1,11 @@
 import pytest
+import httpx
+from unittest.mock import patch, MagicMock
 from src.fetch.apify_client import (
     _resolve_runs,
     _resolve_ats,
     _normalize_location,
+    _fetch_single_run,
     normalize_item,
     MAX_RUNS,
 )
@@ -239,3 +242,50 @@ class TestNormalizeItem:
         assert result["posted_at"] is None
         assert result["job_id"] is None
         assert result["source"] is None
+
+
+# ---------------------------------------------------------------------------
+# _fetch_single_run — error sanitization (token must never appear in errors)
+# ---------------------------------------------------------------------------
+
+class TestFetchSingleRunErrorSanitization:
+    def _make_mock_response(self, status_code: int, token: str):
+        mock_resp = MagicMock()
+        mock_resp.status_code = status_code
+        mock_resp.raise_for_status.side_effect = httpx.HTTPStatusError(
+            f"{status_code} Error — URL: https://api.apify.com/v2/acts/actor%2Fid/run-sync?token={token}",
+            request=MagicMock(),
+            response=mock_resp,
+        )
+        return mock_resp
+
+    def test_http_401_raises_runtime_error_not_http_status_error(self):
+        token = "secret_apify_token_xyz"
+        mock_resp = self._make_mock_response(401, token)
+        with patch("httpx.post", return_value=mock_resp):
+            with pytest.raises(RuntimeError):
+                _fetch_single_run("actor/id", token, {}, None, set())
+
+    def test_http_error_message_contains_status_code(self):
+        token = "secret_apify_token_xyz"
+        mock_resp = self._make_mock_response(403, token)
+        with patch("httpx.post", return_value=mock_resp):
+            with pytest.raises(RuntimeError) as exc_info:
+                _fetch_single_run("actor/id", token, {}, None, set())
+        assert "403" in str(exc_info.value)
+
+    def test_http_error_message_does_not_expose_token(self):
+        token = "secret_apify_token_xyz"
+        mock_resp = self._make_mock_response(401, token)
+        with patch("httpx.post", return_value=mock_resp):
+            with pytest.raises(RuntimeError) as exc_info:
+                _fetch_single_run("actor/id", token, {}, None, set())
+        assert token not in str(exc_info.value)
+
+    def test_http_error_does_not_chain_original_exception(self):
+        token = "secret_apify_token_xyz"
+        mock_resp = self._make_mock_response(500, token)
+        with patch("httpx.post", return_value=mock_resp):
+            with pytest.raises(RuntimeError) as exc_info:
+                _fetch_single_run("actor/id", token, {}, None, set())
+        assert exc_info.value.__cause__ is None

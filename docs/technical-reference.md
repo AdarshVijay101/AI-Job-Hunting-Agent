@@ -11,9 +11,8 @@
 
 | Script | Purpose |
 |---|---|
-| `scripts/run_openclaw_cycle.py` | Primary entry point. Loads config, calls `run_full_cycle()`, catches uncaught exceptions and sends Telegram failure notification. |
-| `scripts/run_pipeline.py` | Team 1 script. Runs only fetch → dedup → insert → prefilter. Does not evaluate. |
-| `scripts/openclaw_entrypoint.py` | Scheduler-friendly wrapper with stdout progress reporting. Cron-safe. |
+| `scripts/run_cycle.py` | Primary entry point. Loads config, calls `run_full_cycle()`, catches uncaught exceptions. Supports `--skip-fetch` and LLM override flags. |
+| `scripts/run_pipeline.py` | Runs only fetch → dedup → insert → prefilter. Does not evaluate. |
 | `scripts/recompute_ats_decisions.py` | Re-scores existing evaluations without calling the LLM. Reads stored `raw_response` JSON and re-runs the Python scoring engine. |
 | `scripts/evaluate_ats_accuracy.py` | Runs precision/recall audit against `data/ats_gold_labels.csv`. |
 | `scripts/check_llm_provider.py` | Validates LLM config. `--dry-run-config` validates without spending tokens; `--live-test` sends one real call. |
@@ -40,10 +39,9 @@ src/
 │                                   Dispatches to Anthropic / OpenAI / DeepSeek / Qwen / Ollama based on LLM_PROVIDER env var.
 │                                   Always async (call_llm_raw_async).
 ├── orchestration/
-│   └── openclaw_orchestrator.py   Central conductor. 794 lines.
+│   └── pipeline_orchestrator.py   Central conductor.
 │                                   Stage functions: run_fetch_stage, run_dedup_stage, run_insert_stage,
-│                                   run_prefilter_stage, run_evaluation_stage, run_verification_stage,
-│                                   run_notification_stage, _notify_telegram
+│                                   run_prefilter_stage, run_evaluation_stage, run_verification_stage
 │                                   Top-level entry: run_full_cycle()
 └── pipeline/
     ├── deduplicator.py            listing_link dedup + seen_count upsert via RPC
@@ -60,17 +58,17 @@ run_full_cycle(config)
 │
 ├── [1] run_fetch_stage()
 │       Calls Apify API → returns raw job list
-│       On failure: sends Telegram ❌, returns early
+│       On failure: logs error, returns early
 │
 ├── [2] run_dedup_stage()
 │       Strips duplicate listing_link values
 │       Calls increment_seen_batch() RPC to update seen_count on existing rows
-│       On failure: sends Telegram ❌, returns early
+│       On failure: logs error, returns early
 │
 ├── [3] run_insert_stage()
 │       Bulk inserts new jobs to `jobs` table
 │       Sets agent_status = 'pending'
-│       On failure: sends Telegram ❌, returns early
+│       On failure: logs error, returns early
 │
 ├── [4] run_prefilter_stage()
 │       Reads phrase_lists.yaml + profile.yaml
@@ -80,7 +78,7 @@ run_full_cycle(config)
 │       Discarded jobs → agent_status = 'skipped', final_bucket = 'DISQUALIFIED'
 │
 ├── [5] run_evaluation_stage()
-│       Reads v_openclaw_pending_jobs (agent_status = 'pending', jd IS NOT NULL)
+│       Reads v_pending_jobs (agent_status = 'pending', jd IS NOT NULL)
 │       Fires up to max_concurrent_evaluations LLM calls via asyncio.gather + Semaphore
 │       Per job:
 │         1. build_system_prompt(resume_text) — resume injected once per batch
@@ -92,17 +90,14 @@ run_full_cycle(config)
 │         7. build_computed_evaluation() — Python computes score + bucket + proof rows
 │         8. save_valid_evaluation() or save_failed_evaluation()
 │       Writes: job_evaluations, ats_requirement_matches, updates jobs denorm columns
-│       Inserts run record to openclaw_agent_runs
+│       Inserts run record to pipeline_runs
 │
 ├── [6] run_verification_stage()
 │       Spot-checks that proof rows were written for valid evaluations
 │
-├── [7] Export CSV
-│       Queries v_openclaw_ranked_jobs filtered to current run's job IDs
-│       Writes CSV to config.exports.output_dir
-│
-└── [8] _notify_telegram()
-        Sends ✅ summary + CSV file to Telegram chat_id via openclaw CLI
+└── [7] Export CSV
+        Queries v_ranked_jobs filtered to current run's job IDs
+        Writes CSV to config.exports.output_dir
 ```
 
 ### 1.4 LLM JSON Normalisation (`flatten_llm_json`)
@@ -192,7 +187,7 @@ Every job posting ever seen. Central state machine for the pipeline.
 |---|---|---|
 | `id` | uuid PK | Also used as `evaluation_id` in proof rows |
 | `job_id` | uuid FK → jobs | |
-| `agent_run_id` | uuid FK → openclaw_agent_runs | Links evaluation to its run |
+| `agent_run_id` | uuid FK → pipeline_runs | Links evaluation to its run |
 | `resume_id` | uuid FK → resume_versions | Resume used for this evaluation |
 | `is_latest` | bool | True for the most recent evaluation of a job |
 | `ats_score` | float | Python-computed |
@@ -250,7 +245,7 @@ One row per requirement per evaluation. Powers the Proof Drawer.
 | `relocation_preference` | text | |
 | `work_authorization` | jsonb | `{status, needs_sponsorship, notes}` |
 
-#### `openclaw_agent_runs`
+#### `pipeline_runs`
 
 One row per pipeline execution batch.
 
@@ -275,23 +270,23 @@ One row per pipeline execution batch.
 
 | View | Purpose | Used By |
 |---|---|---|
-| `v_openclaw_pending_jobs` | `agent_status = 'pending'`, `jd IS NOT NULL`, sorted pass-first then newest | Orchestrator evaluation stage |
-| `v_openclaw_ranked_jobs` | All evaluated jobs (`is_latest = true`), joined with resume name | Approved Jobs page, All Jobs page, CSV export |
+| `v_pending_jobs` | `agent_status = 'pending'`, `jd IS NOT NULL`, sorted pass-first then newest | Orchestrator evaluation stage |
+| `v_ranked_jobs` | All evaluated jobs (`is_latest = true`), joined with resume name | Approved Jobs page, All Jobs page, CSV export |
 | `v_ats_evaluation_summary` | Per-evaluation proof row counts (matched, missing, hard gate stats) | ATS Summary page |
 | `v_ats_match_proof` | All proof rows with evidence quotes and scores | Proof Drawer |
 
 ### 2.4 Migration Order
 
 ```
-schema_preprocessing.sql                → jobs, resume_versions, v_openclaw_pending_jobs
+schema_preprocessing.sql                → jobs, resume_versions, v_pending_jobs
 schema_dedup_helpers.sql                → increment_seen_batch() RPC function
-schema_openclaw_processing.sql          → job_evaluations, openclaw_agent_runs, v_openclaw_ranked_jobs
+schema_openclaw_processing.sql          → job_evaluations, pipeline_runs, v_ranked_jobs
 add_ats_requirement_matches.sql         → ats_requirement_matches table + indexes
 add_ats_match_proof_view.sql            → v_ats_match_proof
 add_ats_dashboard_summary_view.sql      → v_ats_evaluation_summary
 add_work_authorization.sql              → work_authorization JSONB on resume_versions
 add_relocation_notes.sql                → relocation_preference, relocation_notes on resume_versions
-update_pending_jobs_view_priority.sql   → adds priority column to v_openclaw_pending_jobs
+update_pending_jobs_view_priority.sql   → adds priority column to v_pending_jobs
 ```
 
 ---
@@ -320,12 +315,12 @@ Supabase
 
 | Route | Type | Data Source | Writes? |
 |---|---|---|---|
-| `/approved` | Server Component | `v_openclaw_ranked_jobs` + `jobs.jd` | No (table renders client-side) |
-| `/jobs` | Server Component | `v_openclaw_ranked_jobs` | No |
+| `/approved` | Server Component | `v_ranked_jobs` + `jobs.jd` | No (table renders client-side) |
+| `/jobs` | Server Component | `v_ranked_jobs` | No |
 | `/ats-summary` | Server Component | `v_ats_evaluation_summary` | No |
 | `/resumes` | Server Component | `resume_versions` | Yes — create, update, delete, activate via API routes |
-| `/analytics` | Server Component | `v_openclaw_ranked_jobs`, `openclaw_agent_runs` | No |
-| `/runs` | Server Component | `openclaw_agent_runs` + `job_evaluations` | No |
+| `/analytics` | Server Component | `v_ranked_jobs`, `pipeline_runs` | No |
+| `/runs` | Server Component | `pipeline_runs` + `job_evaluations` | No |
 | `/cleanup` | Server Component | None (static shell) | Yes — delete via `/api/cleanup` |
 
 ### 3.3 API Routes

@@ -1,7 +1,7 @@
 import os
-import yaml
 import httpx
 from dotenv import load_dotenv
+from src.config_loader import load_config as _load_db_config
 
 load_dotenv()
 
@@ -9,14 +9,8 @@ APIFY_RUN_SYNC_URL = "https://api.apify.com/v2/acts/{actor_id}/run-sync-get-data
 MAX_RUNS = 10
 
 
-def load_config(config_path: str = "config/agent.yaml") -> dict:
-    try:
-        with open(config_path, "r") as f:
-            return yaml.safe_load(f)
-    except FileNotFoundError:
-        raise FileNotFoundError(f"Config file not found: {config_path}")
-    except yaml.YAMLError as e:
-        raise ValueError(f"Malformed config file: {config_path}\n{e}")
+def load_config() -> dict:
+    return _load_db_config("apify")
 
 
 _ATS_PATTERNS = {
@@ -125,7 +119,12 @@ def _fetch_single_run(
         params={"token": token},
         timeout=300,
     )
-    response.raise_for_status()
+    try:
+        response.raise_for_status()
+    except httpx.HTTPStatusError as exc:
+        raise RuntimeError(
+            f"Apify run failed with HTTP {exc.response.status_code}"
+        ) from None
 
     raw_items = response.json()
     if isinstance(raw_items, dict):
@@ -154,18 +153,16 @@ def _fetch_single_run(
     return new_jobs, skipped
 
 
-def fetch_jobs(config_path: str = "config/agent.yaml") -> list[dict]:
-    config = load_config(config_path)
-    apify_cfg = config.get("apify", {})
+def fetch_jobs() -> list[dict]:
+    apify_cfg = load_config()
 
-    token_env = apify_cfg.get("credentials_env", "APIFY_TOKEN")
-    token = os.getenv(token_env)
+    token = os.getenv("APIFY_TOKEN")
     if not token:
-        raise EnvironmentError(f"{token_env} is not set in environment")
+        raise EnvironmentError("APIFY_TOKEN is not set in environment")
 
     actor_id = apify_cfg.get("actor_id")
     if not actor_id:
-        raise ValueError("apify.actor_id is missing in config")
+        raise RuntimeError("'actor_id' is missing from the apify pipeline_config row")
 
     runs = _resolve_runs(apify_cfg)
     print(f"Fetching jobs across {len(runs)} Apify run(s)…")

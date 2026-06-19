@@ -15,6 +15,7 @@ export interface AllJob {
   prefilter_reasons: { reason_code: string; reason_text: string }[] | null
   disqualifier_flags: { reason_code: string; reason_text: string }[] | null
   jd: string | null
+  application_stage: string
   // dimension scores — merged from job_evaluations (is_latest=true), null if not yet evaluated
   evaluation_id: string | null
   tech_stack_score: number | null
@@ -55,55 +56,53 @@ export type AllJobSortColumn =
 
 export type AllJobSortDir = 'asc' | 'desc'
 
-export function filterAllJobs(jobs: AllJob[], filters: AllJobFilters): AllJob[] {
-  const { source, prefilterDecision, agentStatus, finalBucket, company, postedFrom, postedTo, addedFrom, addedTo } = filters
+const VALID_SORT_COLUMNS = new Set<AllJobSortColumn>([
+  'company_name', 'job_title', 'source', 'prefilter_decision',
+  'agent_status', 'final_bucket', 'latest_ats_score', 'date_added', 'posted_at',
+])
 
-  return jobs.filter(job => {
-    if (source            && source            !== job.source)            return false
-    if (prefilterDecision && prefilterDecision !== job.prefilter_decision) return false
-    if (agentStatus       && agentStatus       !== job.agent_status)       return false
-    if (finalBucket       && finalBucket       !== (job.final_bucket ?? '')) return false
-    if (company && !(
-      (job.company_name ?? '').toLowerCase().includes(company.toLowerCase()) ||
-      (job.job_title ?? '').toLowerCase().includes(company.toLowerCase())
-    )) return false
+type RawParams = Record<string, string | string[] | undefined>
 
-    if (postedFrom || postedTo) {
-      if (!job.posted_at) return false
-      const ts = job.posted_at.slice(0, 10)
-      if (postedFrom && ts < postedFrom) return false
-      if (postedTo   && ts > postedTo)   return false
-    }
-
-    if (addedFrom || addedTo) {
-      if (!job.date_added) return false
-      const ts = job.date_added.slice(0, 10)
-      if (addedFrom && ts < addedFrom) return false
-      if (addedTo   && ts > addedTo)   return false
-    }
-
-    return true
-  })
+function sp(params: RawParams, key: string): string | undefined {
+  const v = params[key]
+  return Array.isArray(v) ? v[0] : v
 }
 
-export function sortAllJobs(jobs: AllJob[], column: AllJobSortColumn, dir: AllJobSortDir): AllJob[] {
-  return [...jobs].sort((a, b) => {
-    let cmp = 0
+export interface ParsedJobsParams {
+  page: number
+  pageSize: number
+  sort: AllJobSortColumn
+  dir: AllJobSortDir
+  filters: AllJobFilters
+}
 
-    if (column === 'latest_ats_score') {
-      const av = a.latest_ats_score ?? -1
-      const bv = b.latest_ats_score ?? -1
-      cmp = av - bv
-    } else if (column === 'date_added') {
-      cmp = (a.date_added ?? '').localeCompare(b.date_added ?? '')
-    } else if (column === 'posted_at') {
-      cmp = (a.posted_at ?? '').localeCompare(b.posted_at ?? '')
-    } else {
-      const av = ((a[column] as string | null) ?? '').toLowerCase()
-      const bv = ((b[column] as string | null) ?? '').toLowerCase()
-      cmp = av.localeCompare(bv)
-    }
+export function parseJobsParams(params: RawParams): ParsedJobsParams {
+  const rawPage = parseInt(sp(params, 'page') ?? '', 10)
+  const page = Number.isFinite(rawPage) && rawPage > 0 ? rawPage : 1
 
-    return dir === 'asc' ? cmp : -cmp
-  })
+  const rawSize = parseInt(sp(params, 'page_size') ?? '', 10)
+  const pageSize = [25, 50, 100].includes(rawSize) ? rawSize
+    : rawSize > 100 ? 100
+    : 25
+
+  const rawSort = sp(params, 'sort') ?? ''
+  const sort: AllJobSortColumn = VALID_SORT_COLUMNS.has(rawSort as AllJobSortColumn)
+    ? (rawSort as AllJobSortColumn)
+    : 'date_added'
+
+  const rawDir = sp(params, 'dir')
+  const dir: AllJobSortDir = rawDir === 'asc' ? 'asc' : 'desc'
+
+  const filters: AllJobFilters = {}
+  const company       = sp(params, 'company');    if (company)   filters.company           = company
+  const source        = sp(params, 'source');     if (source)    filters.source             = source
+  const prefilter     = sp(params, 'prefilter');  if (prefilter) filters.prefilterDecision  = prefilter
+  const agent         = sp(params, 'agent');      if (agent)     filters.agentStatus        = agent
+  const bucket        = sp(params, 'bucket');     if (bucket)    filters.finalBucket        = bucket
+  const postedFrom    = sp(params, 'posted_from');if (postedFrom)filters.postedFrom         = postedFrom
+  const postedTo      = sp(params, 'posted_to');  if (postedTo)  filters.postedTo           = postedTo
+  const addedFrom     = sp(params, 'added_from'); if (addedFrom) filters.addedFrom          = addedFrom
+  const addedTo       = sp(params, 'added_to');   if (addedTo)   filters.addedTo            = addedTo
+
+  return { page, pageSize, sort, dir, filters }
 }

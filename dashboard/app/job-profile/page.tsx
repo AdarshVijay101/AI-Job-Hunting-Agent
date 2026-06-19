@@ -20,8 +20,8 @@ export default async function ResumesPage() {
   return (
     <>
       <PageHeader
-        title="Resume Manager"
-        description="Manage your resumes. Only one can be active at a time."
+        title="Job Profile Manager"
+        description="Manage your evaluation profiles. Only one can be active at a time."
       />
       <ResumeManager initialResumes={resumes} />
     </>

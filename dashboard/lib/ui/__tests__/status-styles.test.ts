@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { getStatusStyle } from '../status-styles'
+import { getStatusStyle, getStageStyle } from '../status-styles'
 
 describe('getStatusStyle — final_bucket', () => {
   it('QUALIFIED returns green', () => expect(getStatusStyle('QUALIFIED')).toContain('green'))
@@ -26,4 +26,16 @@ describe('getStatusStyle — fallback', () => {
   it('null returns zinc',          () => expect(getStatusStyle(null)).toContain('zinc'))
   it('undefined returns zinc',     () => expect(getStatusStyle(undefined)).toContain('zinc'))
   it('unknown value returns zinc', () => expect(getStatusStyle('something_else')).toContain('zinc'))
+})
+
+describe('getStageStyle — application_stage', () => {
+  it('saved returns indigo',      () => expect(getStageStyle('saved')).toContain('indigo'))
+  it('applied returns blue',      () => expect(getStageStyle('applied')).toContain('blue'))
+  it('interviewing returns amber', () => expect(getStageStyle('interviewing')).toContain('amber'))
+  it('offered returns green',     () => expect(getStageStyle('offered')).toContain('green'))
+  it('rejected returns red',      () => expect(getStageStyle('rejected')).toContain('red'))
+  it('withdrawn returns zinc',    () => expect(getStageStyle('withdrawn')).toContain('zinc'))
+  it('not_applied returns zinc',  () => expect(getStageStyle('not_applied')).toContain('zinc'))
+  it('unknown value returns zinc fallback', () => expect(getStageStyle('unknown')).toContain('zinc'))
+  it('null returns zinc fallback', () => expect(getStageStyle(null)).toContain('zinc'))
 })

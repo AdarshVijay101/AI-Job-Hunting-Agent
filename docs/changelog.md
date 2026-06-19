@@ -102,7 +102,7 @@ This changelog summarizes the major architectural shifts made to reach the Final
 
 **The Issue**: When `max_jobs_per_run` is less than the total pending queue, the orchestrator was picking jobs in arbitrary order. `ambiguous` jobs (higher LLM uncertainty) were evaluated before `pass` jobs (high-confidence pre-filter matches), and older stale postings were processed ahead of fresh ones.
 
-**The Fix**: `v_openclaw_pending_jobs` now includes a `priority` column (`pass = 0`, `ambiguous = 1`). The orchestrator queries with `.order("priority", desc=False).order("date_added", desc=True)` — pass jobs first, newest within each tier.
+**The Fix**: `v_pending_jobs` now includes a `priority` column (`pass = 0`, `ambiguous = 1`). The orchestrator queries with `.order("priority", desc=False).order("date_added", desc=True)` — pass jobs first, newest within each tier.
 
 **Migration**: `sql_migrations/update_pending_jobs_view_priority.sql`.
 
@@ -128,6 +128,26 @@ A second issue: the LLM occasionally sets `matched = "PARTIAL"` (a match_strengt
 **ISO Dates in CSV Export**: Export columns previously used `formatDate` (e.g. `"Jun 8, 2026"`), which Excel/Sheets converted to serial numbers (e.g. 46181). All date columns in CSV exports now use `formatDateIso` (`2026-06-08T19:36:56`).
 
 **Link Column**: The `/jobs` page export was missing `listing_link`. All three export buttons now include a `Link` column.
+
+---
+
+---
+
+## 17. Application Tracker & Retention Pruning
+
+**The Feature:** Added a lightweight CRM layer on top of the evaluation pipeline via a new `application_stage` column on the `jobs` table.
+
+**Stage values:** `saved` (default) → `applied` → `interviewing` → `offered` → `rejected` / `withdrawn` / `not_applied`. The `not_applied` value covers jobs the LLM qualified but the candidate decided to skip.
+
+**Dashboard changes:**
+- **Approved Jobs** — Inline editable stage `<select>` in each table row with optimistic update and revert-on-error. Stage filter in the toolbar (server-side, triggers re-render). Editable notes `<textarea>` in the slide panel (300 ms debounce, "Saved" flash confirmation).
+- **All Jobs / ATS Summary** — Read-only stage badge column (colour-coded: `saved`→indigo, `applied`→blue, `interviewing`→amber, `offered`→green, `rejected`→red, `withdrawn`/`not_applied`→gray).
+- **ProofDrawer** — Displays candidate notes read-only in the header section when present.
+- **Cleanup page** — New "Terminal Applications" rule prunes jobs in `rejected | withdrawn | not_applied` stage older than N days (default 30). Follows the same counter + two-step confirm/delete UX as the existing four rules.
+
+**API:** `PATCH /api/jobs/[id]` — thin write route accepting `{ application_stage?, notes? }` with allowlist validation and masked DB errors.
+
+**Migrations:** `add_application_stage.sql` → `update_ranked_jobs_view.sql` → `update_ats_summary_view.sql` (both view updates require `DROP … CASCADE` due to column reordering).
 
 ---
 

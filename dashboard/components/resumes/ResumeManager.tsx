@@ -17,12 +17,6 @@ interface Props {
 function ResumeDetail({ r }: { r: ResumeVersion }) {
   const fields: { label: string; value: string | null }[] = [
     { label: 'Label',       value: r.resume_name },
-    { label: 'First Name',  value: r.first_name },
-    { label: 'Last Name',   value: r.last_name },
-    { label: 'Email',       value: r.email },
-    { label: 'Phone',       value: r.phone },
-    { label: 'LinkedIn',    value: r.linkedin_url },
-    { label: 'GitHub',      value: r.github_url },
     { label: 'Target Role',  value: r.target_role },
     { label: 'Location',     value: r.current_location },
     { label: 'Relocation',   value: r.relocation_preference ? (RELOCATION_OPTIONS.find(o => o.value === r.relocation_preference)?.label ?? r.relocation_preference) : null },
@@ -135,7 +129,7 @@ export function ResumeManager({ initialResumes }: Props) {
       <SlidePanel
         open={formOpen}
         onClose={() => setFormOpen(false)}
-        title={editing ? `Edit — ${editing.resume_name ?? 'Resume'}` : 'New Resume'}
+        title={editing ? `Edit — ${editing.resume_name ?? 'Profile'}` : 'New Profile'}
       >
         <ResumeForm
           key={editing?.id ?? 'new'}
@@ -148,14 +142,14 @@ export function ResumeManager({ initialResumes }: Props) {
       {/* Toolbar */}
       <div className="mb-6 flex items-center justify-between">
         <p className="text-xs text-zinc-500">
-          {resumes.length} resume{resumes.length !== 1 ? 's' : ''}
-          {resumes.some(r => r.is_active) ? '' : ' — no active resume'}
+          {resumes.length} profile{resumes.length !== 1 ? 's' : ''}
+          {resumes.some(r => r.is_active) ? '' : ' — no active profile'}
         </p>
         <button
           onClick={openCreate}
           className="flex items-center gap-1.5 h-8 rounded bg-indigo-600 px-3 text-xs font-medium text-white hover:bg-indigo-500 transition-colors"
         >
-          <Plus size={13} /> New Resume
+          <Plus size={13} /> New Profile
         </button>
       </div>
 
@@ -172,7 +166,7 @@ export function ResumeManager({ initialResumes }: Props) {
       )}
 
       {resumes.length === 0 ? (
-        <EmptyState title="No resumes yet — create one to get started" />
+        <EmptyState title="No profiles yet — create one to get started" />
       ) : (
         <div className="space-y-3">
           {resumes.map(r => (
@@ -204,11 +198,6 @@ export function ResumeManager({ initialResumes }: Props) {
                   <div className="mt-1 flex flex-wrap gap-x-4 gap-y-0.5 pl-5">
                     {r.target_role && (
                       <p className="text-xs text-zinc-500 dark:text-zinc-400">{r.target_role}</p>
-                    )}
-                    {(r.first_name || r.last_name) && (
-                      <p className="text-xs text-zinc-500">
-                        {[r.first_name, r.last_name].filter(Boolean).join(' ')}
-                      </p>
                     )}
                     <p className="text-xs text-zinc-400 dark:text-zinc-600">{formatDate(r.created_at)}</p>
                   </div>

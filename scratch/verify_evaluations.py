@@ -12,7 +12,7 @@ supabase = get_supabase_client()
 print("--- VERIFICATION SCRIPT (RUN SPECIFIC) ---")
 
 # 1. Get the latest run ID
-run_res = supabase.table("openclaw_agent_runs").select("id, started_at").order("started_at", desc=True).limit(1).execute()
+run_res = supabase.table("pipeline_runs").select("id, started_at").order("started_at", desc=True).limit(1).execute()
 if not run_res.data:
     print("No runs found.")
     sys.exit(0)

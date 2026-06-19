@@ -11,13 +11,14 @@ def load_module(name, path):
     spec.loader.exec_module(module)
     return module
 
-entrypoint = load_module("openclaw_entrypoint", "scripts/openclaw_entrypoint.py")
+entrypoint = load_module("run_cycle", "scripts/run_cycle.py")
 check_llm = load_module("check_llm_provider", "scripts/check_llm_provider.py")
 
 @patch.object(entrypoint, "run_full_cycle")
-def test_entrypoint_cli_overrides(mock_run):
+@patch.object(entrypoint, "load_config", return_value={})
+def test_entrypoint_cli_overrides(mock_cfg, mock_run):
     mock_run.return_value = {}
-    test_args = ["scripts/openclaw_entrypoint.py", "--llm-provider", "deepseek", "--llm-model", "deepseek-chat", "--llm-max-tokens", "1000", "--llm-temperature", "0.5"]
+    test_args = ["scripts/run_cycle.py", "--llm-provider", "deepseek", "--llm-model", "deepseek-chat", "--llm-max-tokens", "1000", "--llm-temperature", "0.5"]
     with patch.object(sys, 'argv', test_args):
         entrypoint.main()
         

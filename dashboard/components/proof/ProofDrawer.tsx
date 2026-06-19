@@ -11,6 +11,7 @@ import { formatScore } from '@/lib/utils/transforms'
 
 interface Props {
   evaluationId: string | null
+  notes?: string | null
   onClose: () => void
 }
 
@@ -88,7 +89,7 @@ function RequirementRow({ row }: { row: ProofRow }) {
   )
 }
 
-export function ProofDrawer({ evaluationId, onClose }: Props) {
+export function ProofDrawer({ evaluationId, notes, onClose }: Props) {
   const [rows, setRows]       = useState<ProofRow[]>([])
   const [loading, setLoading] = useState(false)
   const [error, setError]     = useState<string | null>(null)
@@ -154,6 +155,14 @@ export function ProofDrawer({ evaluationId, onClose }: Props) {
               <X size={16} />
             </button>
           </div>
+
+          {/* Notes (read-only) */}
+          {notes && (
+            <div className="mt-2">
+              <p className="mb-0.5 text-xs font-medium uppercase tracking-wider text-zinc-500">Notes</p>
+              <p className="text-xs leading-relaxed text-zinc-500 dark:text-zinc-400 whitespace-pre-wrap">{notes}</p>
+            </div>
+          )}
 
           {/* Stats row */}
           {rows.length > 0 && (

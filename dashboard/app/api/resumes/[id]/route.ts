@@ -17,12 +17,6 @@ export async function PATCH(
 
   const { data, error } = await sb.from('resume_versions').update({
     resume_name:           fields.resume_name           || null,
-    first_name:            fields.first_name            || null,
-    last_name:             fields.last_name             || null,
-    phone:                 fields.phone                 || null,
-    email:                 fields.email                 || null,
-    linkedin_url:          fields.linkedin_url          || null,
-    github_url:            fields.github_url            || null,
     target_role:           fields.target_role           || null,
     experience:            fields.experience            || null,
     current_location:      fields.current_location      || null,
@@ -32,7 +26,7 @@ export async function PATCH(
     resume_text,
   }).eq('id', id).select().single()
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+  if (error) return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
   return NextResponse.json(data)
 }
 
@@ -57,6 +51,6 @@ export async function DELETE(
   }
 
   const { error } = await sb.from('resume_versions').delete().eq('id', id)
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+  if (error) return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
   return new NextResponse(null, { status: 204 })
 }

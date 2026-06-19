@@ -52,13 +52,10 @@ The system is made up of six major components:
 │                            │         Database (Supabase)         │  │
 │                            └──────────────────┬─────────────────┘  │
 │                                               │                    │
-│  ┌─────────────────────┐   ┌──────────────────▼─────────────────┐  │
-│  │  Operations         │   │      Dashboard (Next.js)            │  │
-│  │  Interface          │   │                                     │  │
-│  │  (OpenClaw+Telegram)│   └────────────────────────────────────┘  │
-│  │  ~run · ~schedule   │                                           │
-│  │  ~config · ~auth-status│                                           │
-│  └─────────────────────┘                                           │
+│                            ┌──────────────────▼─────────────────┐  │
+│                            │      Dashboard (Next.js)            │  │
+│                            │                                     │  │
+│                            └────────────────────────────────────┘  │
 └─────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -69,7 +66,6 @@ The system is made up of six major components:
 | 3 | ATS Scoring Engine | Python + LLM (AI model) | Team 2 |
 | 4 | Database | Supabase (PostgreSQL) | Shared |
 | 5 | Dashboard | Next.js web app | Team 2 |
-| 6 | Operations Interface | OpenClaw + Telegram | Team 2 |
 
 ---
 
@@ -214,7 +210,7 @@ Supabase is a managed PostgreSQL database hosted in the cloud. It acts as the ce
 | `job_evaluations` | Detailed per-evaluation record — scores per dimension, AI reasoning |
 | `ats_requirement_matches` | Every requirement for every job — matched/unmatched, with quotes |
 | `resume_versions` | The candidate's resume text used for evaluation |
-| `openclaw_agent_runs` | Log of every pipeline run — counts, timing, errors |
+| `pipeline_runs` | Log of every pipeline run — counts, timing, errors |
 
 **Views (what the dashboard reads):**
 
@@ -222,7 +218,7 @@ Rather than the dashboard querying raw tables, three pre-joined "views" serve as
 
 | View | Used By |
 |---|---|
-| `v_openclaw_ranked_jobs` | Approved Jobs page, All Jobs page |
+| `v_ranked_jobs` | Approved Jobs page, All Jobs page |
 | `v_ats_evaluation_summary` | ATS Summary page |
 | `v_ats_match_proof` | Per-requirement Proof Drawer |
 
@@ -272,54 +268,6 @@ The dashboard supports a **light/dark mode toggle** (sidebar control, persisted 
 
 ---
 
-### 3.6 OpenClaw — Pipeline Operations Interface
-
-OpenClaw is a locally-running AI agent that connects to Telegram. It acts as the **human-in-the-loop interface** for the Job Harvest pipeline — the layer between the candidate and the backend that handles scheduling, commands, and notifications. Think of it as a personal operations assistant that lives in your Telegram chat.
-
-**Why OpenClaw instead of a custom bot?**
-
-Building a Telegram bot from scratch requires writing auth, scheduling, error handling, file delivery, and a command router. OpenClaw provides all of that out of the box. The team built one configuration file — the "skill" — that teaches OpenClaw how to operate the JHA pipeline. OpenClaw handles everything else.
-
-**What OpenClaw does for JHA:**
-
-```
-┌────────────────────────────────────────────────────────────────────┐
-│  CANDIDATE types a command in Telegram                             │
-│                                                                    │
-│     ~run          → triggers a full pipeline cycle                 │
-│     ~schedule     → add / view / cancel cron-based schedules       │
-│     ~auth-status  → view or toggle eligibility flags               │
-│     ~config       → view or change LLM settings                    │
-│     ~apify-titles → manage job title search list                   │
-│                                                                    │
-│                          ▼                                         │
-│  OpenClaw receives the command via Telegram                        │
-│                          ▼                                         │
-│  OpenClaw reads the JHA skill file and follows the instructions    │
-│                          ▼                                         │
-│  OpenClaw runs the pipeline script as a shell command              │
-│                          ▼                                         │
-│  OpenClaw sends back a summary + attaches the results CSV          │
-│  directly in the same Telegram conversation                        │
-└────────────────────────────────────────────────────────────────────┘
-```
-
-**What a typical interaction looks like:**
-
-1. Candidate types `~run` in Telegram
-2. OpenClaw replies: *"🚀 Pipeline started. This takes 2–5 minutes..."*
-3. The pipeline runs — fetches jobs, evaluates them, writes results to the database
-4. OpenClaw replies with a summary: *"✅ Run complete — Fetched: 847 | New: 312 | Evaluated: 88 | Qualified: 14 | Ambiguous: 22 | Disqualified: 52 | Errors: 0"*
-5. OpenClaw attaches the results CSV as a file in the same message
-
-**Scheduling:** The candidate can schedule recurring runs without touching any code. For example: `~schedule daily at 9 AM` creates a cron job that fires the pipeline every morning and delivers the results automatically.
-
-**The JHA Skill File**
-
-OpenClaw is generic — it doesn't know anything about job pipelines by default. The team wrote a custom skill file (`skills/job-harvest/SKILL.md`) that defines every command and exactly how OpenClaw should execute it. This file is version-controlled in the repo and deployed to OpenClaw's plugin directory. Updating the skill's behavior is as simple as editing that file and copying it to OpenClaw.
-
-**Security note:** OpenClaw is locked to a single Telegram user ID (the candidate). No one else can trigger pipeline runs or view results. API keys are never printed in any Telegram message.
-
 ---
 
 ## 4. End-to-End Data Flow
@@ -345,7 +293,7 @@ OpenClaw is generic — it doesn't know anything about job pipelines by default.
                              │             SUPABASE DATABASE            │
                              │  jobs · job_evaluations                  │
                              │  ats_requirement_matches                 │
-                             │  openclaw_agent_runs                     │
+                             │  pipeline_runs                     │
                              └──────────────────────┬───────────────────┘
                                                     │ read-only views
                                                     ▼
@@ -423,7 +371,6 @@ The scoring engine supports three operational modes, configurable without code c
 | **Apify** | Scrapes job boards on demand | Yes — no Apify means no job collection |
 | **Supabase** | Hosted PostgreSQL database | Yes — all state lives here |
 | **LLM Provider** | AI evidence extraction | Yes — one of Anthropic, OpenAI, OpenRouter, Groq, Ollama |
-| **OpenClaw.ai** | Pipeline operator interface — triggers runs, manages schedules via cron, delivers Telegram notifications with results CSV after each run. A custom skill (`skills/job-harvest/SKILL.md`) handles all pipeline operations. | No — pipeline runs standalone without it, but all scheduling and Telegram delivery requires it |
 
 The LLM provider is fully swappable — switching from one provider to another requires only a change to environment variables, no code modifications.
 
@@ -447,14 +394,8 @@ The LLM provider is fully swappable — switching from one provider to another r
 │  │  (Next.js)     │                   │                             │
 │  └────────────────┘                   │  ┌─────────────────────┐   │
 │                                       │  │  LLM Provider       │   │
-│  ┌────────────────┐                   │  │  (Anthropic / OpenAI│   │
-│  │  OpenClaw      │                   │  │  / OpenRouter / etc)│   │
-│  │  (local agent) │                   │  └─────────────────────┘   │
-│  │  + Telegram    │                   │                             │
-│  └────────────────┘                   │  ┌─────────────────────┐   │
-│                                       │  │  Telegram           │   │
-│                                       │  │  (notifications +   │   │
-│                                       │  │   CSV delivery)     │   │
+│                                       │  │  (Anthropic / OpenAI│   │
+│                                       │  │  / OpenRouter / etc)│   │
 │                                       │  └─────────────────────┘   │
 └───────────────────────────────────────┴─────────────────────────────┘
 ```
@@ -480,14 +421,10 @@ All credentials are stored in environment files that are excluded from version c
 | `APIFY_TOKEN` | `.env` | Fetch stage only (`src/fetch/apify_client.py`) | ✅ Yes |
 | `ANTHROPIC_API_KEY` | `.env` | LLM client (`src/llm/llm_client.py`) | ✅ Yes |
 | `OPENAI_API_KEY` / others | `.env` | LLM client (provider-specific) | ✅ Yes |
-| `telegram.chat_id` | `config/openclaw.yaml` | Orchestrator (sends notifications) | ❌ No — not a secret, but user-specific |
-| OpenClaw Telegram bot token | `~/.openclaw/openclaw.json` | OpenClaw agent only | N/A — outside the repo entirely |
 
 **What is committed to the repository:**
-- `config/openclaw.yaml` — contains `telegram.chat_id` and `openclaw_bin` path. Neither is a secret — the chat_id is a Telegram user ID, not an auth credential.
+- `config/pipeline.yaml` — pipeline and LLM settings. No credentials.
 - `config/agent.yaml`, `config/profile.yaml`, `config/phrase_lists.yaml` — configuration only, no credentials.
-
-**OpenClaw workspace files** (`~/.openclaw/workspace/`) are local machine files, outside the repo. The `AGENTS.md` safety rules explicitly prohibit the agent from printing `SUPABASE_SERVICE_ROLE_KEY`, `ANTHROPIC_API_KEY`, or any other API key in any Telegram message or reply.
 
 ---
 
@@ -513,10 +450,6 @@ Understanding what data is transmitted to external services is critical for a pr
 │    ⚠️  This includes PII from the resume: name, contact info,        │
 │       employment history, education, skills                          │
 │    NOT sent: Supabase credentials, Apify token                       │
-│                                                                      │
-│  → Telegram (via OpenClaw)                                           │
-│    What: Pipeline run summaries (counts only), results CSV file      │
-│    NOT sent: API keys, secrets, full job descriptions, resume text   │
 └─────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -560,25 +493,7 @@ The Cleanup page includes a two-step Delete → Confirm flow and shows a live pr
 
 ---
 
-### 9.5 Operations Interface Security (OpenClaw / Telegram)
-
-OpenClaw enforces the following security controls:
-
-**User allowlist:** OpenClaw is configured with a numeric Telegram user ID in `~/.openclaw/openclaw.json` (`allowFrom` field). Only messages from that exact Telegram account are processed. Any other Telegram user messaging the bot receives no response.
-
-**AGENTS.md safety rules (always in context):**
-- Agent may only write to `config/` — never to `src/`, `scripts/`, or any other directory
-- Agent must never print `SUPABASE_SERVICE_ROLE_KEY`, `ANTHROPIC_API_KEY`, or any other API key in any Telegram message
-- All config writes require explicit user confirmation before execution
-- The agent reads config files fresh before every write — never writes from stale in-memory state
-
-**What OpenClaw can do to the filesystem:** The AGENTS.md instructions restrict file writes to `config/agent.yaml`, `config/profile.yaml`, and `config/openclaw.yaml`. No instruction permits writing to `src/`, `scripts/`, database migration files, or `.env`.
-
-**What OpenClaw cannot do:** It has no direct Supabase access. It cannot read the database, modify evaluations, or delete records. All database interactions happen inside the Python pipeline script, not through OpenClaw's exec tool.
-
----
-
-### 9.6 What Is Never Stored
+### 9.5 What Is Never Stored
 
 | Data | Status |
 |---|---|
@@ -602,8 +517,7 @@ For a product deployment, the following gaps must be addressed before exposing t
 | Resume PII sent to external LLM | 🟡 High | Requires disclosure; users must consent to their resume being sent to third-party AI providers |
 | No dashboard write audit log | 🟡 Medium | Bookmarks, notes, and deletes leave no audit trail in the database |
 | Cleanup deletes are irreversible | 🟡 Medium | No soft-delete / recycle bin; deleted jobs cannot be recovered |
-| Single-user architecture | 🟡 Medium | One resume, one Telegram ID, one Supabase project — multi-user requires a redesign of the data model and auth layer |
-| OpenClaw runs locally | 🟠 Low (for now) | For a hosted product, OpenClaw would need to be moved to a server; the current setup is laptop-dependent |
+| Single-user architecture | 🟡 Medium | One resume, one Supabase project — multi-user requires a redesign of the data model and auth layer |
 
 ---
 
@@ -613,12 +527,11 @@ For a product deployment, the following gaps must be addressed before exposing t
 |---|---|---|
 | Job title search terms | `config/agent.yaml` | No |
 | Job boards to scrape | `config/agent.yaml` | No |
-| Candidate eligibility flags (sponsorship, ITAR, clearance) | OpenClaw `~auth-status` via Telegram, or `config/profile.yaml` directly | No |
+| Candidate eligibility flags (sponsorship, ITAR, clearance) | `config/profile.yaml` | No |
 | LLM provider and model | `.env` file | No |
 | Scoring decision mode (practical/strict/aggressive) | `.env` file | No |
 | Pre-filter phrase lists | `config/phrase_lists.yaml` | No |
-| How many jobs to evaluate per run | `config/openclaw.yaml` | No |
-| Pipeline schedules (add / list / cancel cron runs) | OpenClaw `~schedule` command via Telegram | No |
+| How many jobs to evaluate per run | `config/pipeline.yaml` | No |
 
 ---
 

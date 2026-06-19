@@ -1,5 +1,5 @@
 """
-Tests for the OpenClaw evaluation pipeline v2.
+Tests for the JHA evaluation pipeline.
 
 Covers:
 - Contract: compute_ats_score, decide_final_bucket, build_computed_evaluation
@@ -32,7 +32,7 @@ from src.contracts.job_evaluation_contract import (
     build_computed_evaluation,
     build_requirement_match,
 )
-from src.orchestration.openclaw_orchestrator import (
+from src.orchestration.pipeline_orchestrator import (
     extract_json_object,
     is_quota_error,
     build_system_prompt,

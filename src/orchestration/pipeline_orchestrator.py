@@ -1,6 +1,5 @@
 """
-OpenClaw Orchestrator
-Refactored to directly call Python functions instead of shelling out.
+JHA Pipeline Orchestrator
 """
 
 import os
@@ -8,7 +7,6 @@ import sys
 import json
 import csv
 import re
-import subprocess
 from datetime import datetime, timezone
 from pydantic import ValidationError
 
@@ -120,7 +118,7 @@ REQUIREMENT FLAGS (boolean true/false):
 - domain_required: Does the JD explicitly require specific domain/industry experience?
 - clearance_required: Does the JD mention any security clearance?
 - explicit_clearance_required: Does the JD require active clearance as a hard requirement?
-- hard_disqualifier: Set true ONLY for: missing active security clearance, US citizenship/ITAR conflicts, work authorization conflicts, missing mandatory license/certification/degree, OR a years-of-experience gap greater than 2 years (e.g. candidate has 3.5 years, JD requires 6+ years → hard gate; candidate has 3.5 years, JD requires 5 years → NOT a hard gate, score penalty only). Location and onsite requirements are NEVER a hard gate — governed entirely by the RELOCATION RULES below, score penalty only. DO NOT set true for missing preferred skills or missing a single framework/tool if transferable skills exist.
+- hard_disqualifier: Set true ONLY for: missing active security clearance, US citizenship/ITAR conflicts, work authorization conflicts, missing mandatory license/certification/degree, OR a years-of-experience gap greater than 1 year (e.g. candidate has 3.5 years, JD requires 6+ years → hard gate; candidate has 3.5 years, JD requires 5 years → hard gate; candidate has 3.5 years, JD requires 4 years → NOT a hard gate, score penalty only). Location and onsite requirements are NEVER a hard gate — governed entirely by the RELOCATION RULES below, score penalty only. DO NOT set true for missing preferred skills or missing a single framework/tool if transferable skills exist.
 - sponsorship_conflict: Does the JD require US citizenship, work authorization, or state "no sponsorship" and the resume indicates potential sponsorship need?
 - itar_conflict: Does the JD involve ITAR/export-controlled work requiring US person status?
 
@@ -151,7 +149,7 @@ SKILL ANALYSIS (arrays of strings):
 - evidence_quotes: Direct quotes from the resume supporting key skill matches (max 5).
 
 REASONING:
-- reasoning: 2-4 sentence analysis of the candidate's fit, strengths, and gaps. For years-of-experience gaps: if the gap is ≤ 2 years, reduce seniority_score and use REQUIRED importance in proof rows — do NOT set hard_disqualifier. If the gap is > 2 years, set hard_disqualifier: true and classify the YoE requirement as HARD_GATE in proof rows. Missing preferred skills should never set hard_disqualifier. Missing one tool/framework should not set hard_disqualifier when transferable skills exist.
+- reasoning: 2-4 sentence analysis of the candidate's fit, strengths, and gaps. For years-of-experience gaps: if the gap is ≤ 1 year, reduce seniority_score and use REQUIRED importance in proof rows — do NOT set hard_disqualifier. If the gap is > 1 year, set hard_disqualifier: true and classify the YoE requirement as HARD_GATE in proof rows. Missing preferred skills should never set hard_disqualifier. Missing one tool/framework should not set hard_disqualifier when transferable skills exist.
 - risk_notes: Array of risk factors or concerns (empty array if none).
 - recommended_next_action: One of "Strong Apply", "Apply", "Apply with Caution", "Skip", "Hard Skip".
 - hard_disqualifier_reason: If hard_disqualifier is true, explain why. null if false.
@@ -166,7 +164,7 @@ For every important requirement in the JD, include one object in the requirement
 - requirement_type: The CATEGORY of this requirement. Must be one of: "SKILL", "TOOL", "EXPERIENCE", "RESPONSIBILITY", "DOMAIN", "CLEARANCE", "LOCATION", "AUTHORIZATION", "EDUCATION", "CERTIFICATION", "OTHER". Do NOT use importance values (like PREFERRED, REQUIRED) here.
 - requirement_importance: The PRIORITY/IMPORTANCE level. Must be one of: "HARD_GATE", "REQUIRED", "RESPONSIBILITY", "PREFERRED". Do NOT use type values (like SKILL, TOOL) here.
   **CRITICAL:** If the JD says "plus," "nice to have," "preferred," "bonus," or "desired," it MUST be classified as "PREFERRED". Missing PREFERRED requirements must NEVER trigger a hard_disqualifier.
-  **YoE RULE:** Years-of-experience requirements are "REQUIRED" if the candidate's gap is ≤ 2 years. They are "HARD_GATE" only if the candidate's gap is > 2 years. Never classify YoE as HARD_GATE just because the JD words it strongly — calculate the actual gap first.
+  **YoE RULE:** Years-of-experience requirements are "REQUIRED" if the candidate's gap is ≤ 1 year. They are "HARD_GATE" only if the candidate's gap is > 1 year. Never classify YoE as HARD_GATE just because the JD words it strongly — calculate the actual gap first.
 - requirement_text: The exact or closely paraphrased requirement from the JD.
 - matched: true if the candidate meets this requirement, false otherwise.
 - match_strength: One of "EXACT", "STRONG", "PARTIAL", "WEAK", "NONE".
@@ -511,7 +509,7 @@ def run_evaluation_stage(config: dict) -> tuple[dict, dict]:
     stop_on_quota_error = llm_config.get("stop_on_quota_error", False)
 
     pending_jobs_resp = (
-        supabase.table("v_openclaw_pending_jobs")
+        supabase.table("v_pending_jobs")
         .select("*")
         .order("priority", desc=False)
         .order("date_added", desc=True)
@@ -523,7 +521,7 @@ def run_evaluation_stage(config: dict) -> tuple[dict, dict]:
     if not pending_jobs:
         return _build_stage_result("Evaluation", "success", 0, 0, 0, started_at), {}
 
-    run_resp = supabase.table("openclaw_agent_runs").insert({
+    run_resp = supabase.table("pipeline_runs").insert({
         "run_type": "scheduled",
         "model_name": model_name,
         "resume_id": active_resume["id"],
@@ -572,16 +570,16 @@ def run_evaluation_stage(config: dict) -> tuple[dict, dict]:
         if quota_exhausted:
             quota_error_message = f"LLM provider quota limit reached after {stats['evaluated']} evaluations"
             supabase.table("jobs").update({"agent_status": "pending"}).in_("id", job_ids).eq("agent_status", "in_progress").execute()
-            supabase.table("openclaw_agent_runs").update({"status": "failed", "error_message": quota_error_message, "evaluated_count": stats["evaluated"], "completed_at": datetime.now(timezone.utc).isoformat()}).eq("id", run_id).execute()
+            supabase.table("pipeline_runs").update({"status": "failed", "error_message": quota_error_message, "evaluated_count": stats["evaluated"], "completed_at": datetime.now(timezone.utc).isoformat()}).eq("id", run_id).execute()
             return _build_stage_result("Evaluation", "warning", len(pending_jobs), stats["evaluated"], stats["error"], started_at, [quota_error_message]), stats
         else:
-            supabase.table("openclaw_agent_runs").update({"status": "completed", "evaluated_count": stats["evaluated"], "qualified_count": stats["qualified"], "ambiguous_count": stats["ambiguous"], "disqualified_count": stats["disqualified"], "error_count": stats["error"], "completed_at": datetime.now(timezone.utc).isoformat()}).eq("id", run_id).execute()
+            supabase.table("pipeline_runs").update({"status": "completed", "evaluated_count": stats["evaluated"], "qualified_count": stats["qualified"], "ambiguous_count": stats["ambiguous"], "disqualified_count": stats["disqualified"], "error_count": stats["error"], "completed_at": datetime.now(timezone.utc).isoformat()}).eq("id", run_id).execute()
             status = "success" if stats["error"] == 0 else "warning"
             return _build_stage_result("Evaluation", status, len(pending_jobs), stats["evaluated"], stats["error"], started_at), stats
 
     except Exception as e:
         supabase.table("jobs").update({"agent_status": "error"}).in_("id", job_ids).eq("agent_status", "in_progress").execute()
-        supabase.table("openclaw_agent_runs").update({"status": "failed", "error_message": str(e), "completed_at": datetime.now(timezone.utc).isoformat()}).eq("id", run_id).execute()
+        supabase.table("pipeline_runs").update({"status": "failed", "error_message": str(e), "completed_at": datetime.now(timezone.utc).isoformat()}).eq("id", run_id).execute()
         return _build_stage_result("Evaluation", "failed", len(pending_jobs), stats["evaluated"], stats["error"] + 1, started_at, [str(e)]), stats
 
 
@@ -612,50 +610,9 @@ def run_verification_stage(config: dict) -> dict:
         return _build_stage_result("Verification", "failed", 0, 0, 1, started_at, [str(e)])
 
 
-def run_notification_stage(config: dict, stats: dict, csv_path: str = None) -> dict:
-    started_at = datetime.now(timezone.utc).isoformat()
-    try:
-        msg = (
-            f"OpenClaw run complete.\n"
-            f"Evaluated: {stats.get('evaluated', 0)}\n"
-            f"Errors: {stats.get('error', 0)}\n"
-        )
-        if csv_path:
-            msg += f"\nCSV Export Path: {csv_path}\n"
-
-        supabase = get_supabase_client()
-        top_jobs = supabase.table("v_openclaw_ranked_jobs").select("company_name, job_title, ats_score, listing_link").eq("decision", "QUALIFIED").order("ats_score", desc=True).limit(5).execute().data
-        if top_jobs:
-            msg += "\nTop 5 Qualified Jobs:\n"
-            for tj in top_jobs:
-                msg += f"- {tj.get('company_name')} | {tj.get('job_title')} | Score: {tj.get('ats_score')}\n"
-        
-        print("\n=== Notification Summary ===")
-        print(msg)
-        print("============================")
-        return _build_stage_result("Notification", "success", 0, 0, 0, started_at)
-    except Exception as e:
-        return _build_stage_result("Notification", "failed", 0, 0, 1, started_at, [str(e)])
-
-
-def _notify_telegram(config: dict, message: str, csv_path: str = None) -> None:
-    tg = config.get("telegram", {})
-    chat_id = tg.get("chat_id")
-    openclaw_bin = tg.get("openclaw_bin", "openclaw")
-    if not chat_id:
-        return
-    cmd = [openclaw_bin, "message", "send", "--channel", "telegram", "--target", chat_id, "--message", message]
-    if csv_path and os.path.exists(csv_path):
-        cmd += ["--media", csv_path]
-    try:
-        subprocess.run(cmd, timeout=30, check=False)
-        print(f"  Telegram notification sent to {chat_id}")
-    except Exception as e:
-        print(f"  [!] Telegram notification failed: {e}")
-
 
 def run_full_cycle(config: dict, skip_fetch: bool = False) -> dict:
-    print("=== Starting OpenClaw Orchestrator ===")
+    print("=== Starting JHA Pipeline ===")
     if not os.getenv("SUPABASE_URL") or not os.getenv("SUPABASE_SERVICE_ROLE_KEY"):
         raise ValueError("Error: SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY not set in .env.")
 
@@ -677,7 +634,6 @@ def run_full_cycle(config: dict, skip_fetch: bool = False) -> dict:
         results["fetch"] = fetch_res
         if fetch_res["status"] == "failed":
             print(f"Fetch failed: {fetch_res['errors']}")
-            _notify_telegram(config, f"❌ Pipeline failed at Fetch stage\n{fetch_res['errors']}")
             return results
 
         print("\n[2] Deduplicating...")
@@ -685,7 +641,6 @@ def run_full_cycle(config: dict, skip_fetch: bool = False) -> dict:
         results["dedup"] = dedup_res
         if dedup_res["status"] == "failed":
             print(f"  [!] Dedup failed: {dedup_res['errors']}")
-            _notify_telegram(config, f"❌ Pipeline failed at Dedup stage\n{dedup_res['errors']}")
             return results
 
         print("\n[3] Inserting jobs...")
@@ -693,7 +648,6 @@ def run_full_cycle(config: dict, skip_fetch: bool = False) -> dict:
         results["insert"] = insert_res
         if insert_res["status"] == "failed":
             print(f"  [!] Insert failed: {insert_res['errors']}")
-            _notify_telegram(config, f"❌ Pipeline failed at Insert stage\n{insert_res['errors']}")
             return results
 
         print("\n[4] Prefiltering...")
@@ -714,7 +668,7 @@ def run_full_cycle(config: dict, skip_fetch: bool = False) -> dict:
     if ver_res["status"] == "failed":
         print(f"  [!] Verification warnings: {ver_res['errors']}")
         
-    print("\n[7] Exporting/notifying...")
+    print("\n[7] Exporting CSV...")
     export_config = config.get("exports", {})
     csv_path = None
     if export_config.get("enabled", True):
@@ -736,16 +690,16 @@ def run_full_cycle(config: dict, skip_fetch: bool = False) -> dict:
                 .data
             ]
             ranked_jobs = (
-                supabase.table("v_openclaw_ranked_jobs")
+                supabase.table("v_ranked_jobs")
                 .select("*")
                 .in_("job_id", run_job_ids)
                 .execute()
                 .data
             ) if run_job_ids else []
         else:
-            ranked_jobs = supabase.table("v_openclaw_ranked_jobs").select("*").execute().data
+            ranked_jobs = supabase.table("v_ranked_jobs").select("*").execute().data
         if ranked_jobs:
-            csv_path = os.path.join(out_path, f"openclaw_export_{datetime.now().strftime('%Y%m%d_%H%M%S')}.csv")
+            csv_path = os.path.join(out_path, f"jha_export_{datetime.now().strftime('%Y%m%d_%H%M%S')}.csv")
             with open(csv_path, "w", newline="", encoding="utf-8") as f:
                 writer = csv.DictWriter(f, fieldnames=ranked_jobs[0].keys())
                 writer.writeheader()
@@ -754,15 +708,11 @@ def run_full_cycle(config: dict, skip_fetch: bool = False) -> dict:
                     writer.writerow(row)
             print(f"  CSV exported to {csv_path}")
             
-    notif_res = run_notification_stage(config, stats, csv_path)
-    results["notification"] = notif_res
-    
-    # 6. Add OpenClaw orchestration summary
     counts = prefilter_res.get("errors", [{}])[0] if prefilter_res.get("errors") else {}
     if not isinstance(counts, dict):
         counts = {"pass": 0, "ambiguous": 0, "discard": 0}
 
-    print("\n=== OpenClaw Orchestration Summary ===")
+    print("\n=== Pipeline Summary ===")
     print(f"Fetched              : {fetch_res.get('output_count', 0)}")
     print(f"Duplicates           : {dedup_res.get('input_count', 0) - dedup_res.get('output_count', 0)}")
     print(f"Inserted             : {insert_res.get('output_count', 0)}")
@@ -778,17 +728,5 @@ def run_full_cycle(config: dict, skip_fetch: bool = False) -> dict:
     print(f"Parse failures       : {stats.get('parse_failed', 0)}")
     print(f"Schema failures      : {stats.get('schema_failed', 0)}")
     print(f"Provider errors      : {stats.get('error', 0) - stats.get('parse_failed', 0) - stats.get('schema_failed', 0)}")
-
-    print("\n[8] Sending Telegram notification...")
-    _notify_telegram(
-        config=config,
-        message=(
-            f"✅ Run complete\n"
-            f"Fetched: {fetch_res.get('output_count', 0)}  |  New: {insert_res.get('output_count', 0)}  |  Evaluated: {stats.get('evaluated', 0)}\n"
-            f"Qualified: {stats.get('qualified', 0)}  |  Ambiguous: {stats.get('ambiguous', 0)}"
-            f"  |  Disqualified: {stats.get('disqualified', 0)}  |  Errors: {stats.get('error', 0)}"
-        ),
-        csv_path=csv_path,
-    )
 
     return results
