@@ -188,27 +188,17 @@ Page components only fetch the current page's rows from Supabase. Pass `page` an
 
 ## Product / Multi-User Readiness
 
-The following items are blockers for productizing the system — deploying it for more than one user or making it publicly accessible. Each one is acceptable for a single-user private deployment but becomes a hard requirement the moment a second person needs access or the app faces an internet-facing URL.
+This section tracks blockers for deploying the system for more than one user. Items marked ✅ Done are implemented and in production.
 
 ---
 
-### 15. Authentication & Access Control
+### 15. Authentication & Access Control ✅ Done (Phase 2.2)
 
-**What:** The dashboard currently has no authentication layer — any user who can reach the URL has full read access to the complete job evaluation dataset, can trigger cleanup deletions, and can access every API route. The `SUPABASE_SERVICE_ROLE_KEY` is server-side only (never in client JS), but there is no mechanism to distinguish who is making requests.
-
-This is acceptable for a single-user personal deployment on a private network, but is a hard blocker for any multi-user or hosted product deployment.
-
-**What needs to be added:**
-- An auth provider integrated into Next.js middleware (Clerk, Auth0, Supabase Auth, or NextAuth are all viable)
-- Middleware protection: unauthenticated requests to any `app/` route redirect to a login page
-- All `/api/*` routes must validate a session token before executing any query
-- The cleanup `/api/cleanup` DELETE route especially needs protection — currently a single unauthenticated `DELETE` request can destroy all disqualified jobs
-
-**Scope of change:** Medium-High. Requires adding a session middleware, protecting every API route, and adding a login UI. No schema changes needed for single-user mode.
-
-**Impact:** Critical — without this, the dashboard cannot be deployed to any shared or cloud environment safely.
-
-**Effort:** Medium — straightforward to add with Clerk or Supabase Auth + Next.js middleware, but touches every API route file.
+**What was added:**
+- Supabase Auth (email/password) integrated via `@supabase/ssr` in `dashboard/middleware.ts`. Every request calls `getUser()` which re-validates the JWT with the Supabase server. Unauthenticated requests to any `app/` page redirect to `/login`; unauthenticated API calls return 401.
+- Dashboard switched from `SUPABASE_SERVICE_ROLE_KEY` to `NEXT_PUBLIC_SUPABASE_ANON_KEY` + user JWT cookie. RLS on all six tables enforces row-level ownership (`auth.uid() = user_id`). Views use `security_invoker = true`.
+- Session inactivity timeout (default 2 hours) enforced in middleware via `jha_last_active` cookie; configurable via `SESSION_INACTIVITY_TIMEOUT_MINUTES` env var.
+- Login page, PKCE callback route, password reset page, and logout API route added.
 
 ---
 

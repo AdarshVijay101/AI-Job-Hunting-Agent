@@ -7,7 +7,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ key: st
   const { key } = await params
   if (!VALID_KEYS.has(key)) return NextResponse.json({ error: 'Unknown config key' }, { status: 400 })
 
-  const sb = getSupabaseClient()
+  const sb = await getSupabaseClient()
   const { data, error } = await sb.from('pipeline_config').select('value, updated_at').eq('key', key).single()
   if (error) return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
   return NextResponse.json(data)
@@ -28,7 +28,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ key: s
     return NextResponse.json({ error: 'Value must be a JSON object' }, { status: 400 })
   }
 
-  const sb = getSupabaseClient()
+  const sb = await getSupabaseClient()
 
   const { data: existing } = await sb.from('pipeline_config').select('value').eq('key', key).single()
   if (existing?.value && typeof existing.value === 'object') {

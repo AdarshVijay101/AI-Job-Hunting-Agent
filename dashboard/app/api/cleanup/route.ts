@@ -25,7 +25,7 @@ export async function DELETE(req: Request) {
   const cutoff = cutoffDate(days)
 
   try {
-    const sb = getSupabaseClient()
+    const sb = await getSupabaseClient()
     let query = sb.from('jobs').delete({ count: 'exact' })
 
     if (rule === 'pending') {
