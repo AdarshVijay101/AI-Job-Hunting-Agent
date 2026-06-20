@@ -4,7 +4,7 @@ import { SettingsPage } from '@/components/settings/SettingsPage'
 export const dynamic = 'force-dynamic'
 
 async function fetchConfig(key: string): Promise<{ value: Record<string, unknown>; updated_at: string } | null> {
-  const sb = getSupabaseClient()
+  const sb = await getSupabaseClient()
   const { data } = await sb.from('pipeline_config').select('value, updated_at').eq('key', key).single()
   return data ?? null
 }

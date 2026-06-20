@@ -9,7 +9,7 @@ function escape(v: string): string {
 const CHUNK = 1000
 
 export async function GET(request: NextRequest) {
-  const sb = getSupabaseClient()
+  const sb = await getSupabaseClient()
   const rawParams: Record<string, string> = {}
   request.nextUrl.searchParams.forEach((v, k) => { rawParams[k] = v })
 

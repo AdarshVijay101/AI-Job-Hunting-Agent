@@ -9,7 +9,7 @@ import type { AtsSummaryRow } from '@/lib/utils/ats-summary'
 type SearchParams = Record<string, string | string[] | undefined>
 
 async function fetchAtsSummaryPage(searchParams: SearchParams): Promise<{ rows: AtsSummaryRow[]; total: number; sources: string[] }> {
-  const sb = getSupabaseClient()
+  const sb = await getSupabaseClient()
   const { page, pageSize, sort, dir, filters } = parseAtsSummaryParams(searchParams)
   const from = (page - 1) * pageSize
   const to   = from + pageSize - 1
