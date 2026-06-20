@@ -448,16 +448,17 @@ Week 1  Prompt Caching (#1)                        ⏸ BACKLOG — Anthropic-onl
         Auth middleware + login page (#15 auth)     ✅ Done [middleware.ts + /login + /auth/callback + /auth/reset-password]
                                                            Note: CSP uses 'unsafe-eval' in dev only (webpack HMR); prod CSP is strict
 
-Week 2  PII consent gate (#15 consent)              [activate route + modal, 1 day]
-        Schema migrations 2–5 + backfill            [SQL, 1 day]
-        Enable RLS + policies                       [SQL, 1 day]
-        Recreate all four views (security_invoker)  [SQL, 0.5 day]
-        Update analytics RPCs to user-scoped        [SQL, 0.5 day]
-        Update v_pending_jobs to include user_id    [SQL, 0.5 day]
-        Update increment_seen_batch RPC             [SQL, 0.5 day]
-        Switch dashboard client to user JWT         [lib/supabase/server.ts, 1 day]
-        Switch export routes to user JWT            [api/*/export/route.ts, 0.5 day]
-        *** IDOR paths closed here — auth + client switch land together ***
+Week 2  PII consent gate (#15 consent)              ❌ TODO [activate route + consent modal + add_consent_column.sql]
+        Schema migrations + backfill                ✅ Done [add_user_id_columns.sql, backfill_user_id.sql, fix_unique_constraints.sql]
+        Enable RLS + policies                       ✅ Done [enable_rls_policies.sql]
+        Recreate all five views (security_invoker)  ✅ Done [recreate_views_security_invoker.sql — includes v_pending_jobs]
+        Update analytics RPCs to SECURITY INVOKER   ✅ Done [update_rpcs_user_scoped.sql]
+        Update v_pending_jobs to include user_id    ✅ Done [part of recreate_views_security_invoker.sql]
+        Update increment_seen_batch + p_user_id     ✅ Done [part of update_rpcs_user_scoped.sql]
+        Switch dashboard client to user JWT         ✅ Done [dashboard/lib/supabase/server.ts — anon key + @supabase/ssr cookies]
+        Switch export routes to user JWT            ✅ Done [all export routes use await getSupabaseClient()]
+        Inactivity session timeout (2h default)     ✅ Done [dashboard/middleware.ts — jha_last_active cookie, SESSION_INACTIVITY_TIMEOUT_MINUTES]
+        *** IDOR paths closed — auth + RLS + client switch landed together ***
 
 Week 3  Thread user_id through Python pipeline      [inserter, deduplicator, orchestrator, 2 days]
         Scope dedup query + increment_seen_batch    [deduplicator.py, 0.5 day]
