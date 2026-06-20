@@ -453,7 +453,7 @@ Understanding what data is transmitted to external services is critical for a pr
 └─────────────────────────────────────────────────────────────────────┘
 ```
 
-**LLM and PII:** Every evaluation call sends the candidate's full resume to the configured LLM provider. For a personal tool this is the candidate's own data. For a multi-user product, this becomes a significant data privacy obligation — each user's resume is sent to a third-party AI provider on every evaluation cycle. This must be disclosed in any terms of service or privacy policy.
+**LLM and PII:** Every evaluation call sends the user's full resume to the configured LLM provider. This is a multi-user product — each user's resume is sent to a third-party AI provider on every evaluation cycle. This must be disclosed in any terms of service or privacy policy.
 
 **Supabase data at rest:** Job descriptions, evaluation scores, proof rows, and resume text are all stored in Supabase. Supabase is SOC 2 Type II certified and encrypts data at rest, but the data residency region depends on the Supabase project configuration (default: US East).
 
@@ -461,17 +461,15 @@ Understanding what data is transmitted to external services is critical for a pr
 
 ### 9.3 Database Access Controls
 
-**Current posture:** Both the Python backend and the Next.js dashboard use `SUPABASE_SERVICE_ROLE_KEY`. This key bypasses Row Level Security (RLS) entirely — it has unrestricted read and write access to all tables.
+**Current posture:** The Python backend uses `SUPABASE_SERVICE_ROLE_KEY` (bypasses RLS — required for pipeline writes). The Next.js dashboard uses `NEXT_PUBLIC_SUPABASE_ANON_KEY` with the authenticated user's JWT via `@supabase/ssr` cookies. All six tables have RLS enabled; every row is scoped to `auth.uid() = user_id`. Views use `security_invoker = true` so RLS on base tables applies automatically.
 
 | Layer | Key Used | RLS Active? | Scope |
 |---|---|---|---|
-| Python backend | `SUPABASE_SERVICE_ROLE_KEY` | ❌ Bypassed | Full read/write on all tables |
-| Next.js dashboard (server components) | `SUPABASE_SERVICE_ROLE_KEY` | ❌ Bypassed | Full read/write on all tables |
-| Next.js dashboard (browser/client) | None — key never sent to browser | N/A | No direct Supabase access |
+| Python backend | `SUPABASE_SERVICE_ROLE_KEY` | ❌ Bypassed | Full read/write — pipeline only, never sent to browser |
+| Next.js dashboard (server components) | `NEXT_PUBLIC_SUPABASE_ANON_KEY` + user JWT | ✅ Enforced | Read/write scoped to authenticated user's rows only |
+| Next.js dashboard (browser/client) | None — no direct Supabase access | N/A | All queries go through Next.js server components and API routes |
 
-**Why the dashboard uses the service role key:** The dashboard queries Supabase views and a small set of tables from Next.js Server Components — these run on the server, not in the user's browser. The key is never embedded in client-side JavaScript or sent to the browser. However, because the key is used server-side, any request that reaches the Next.js server can query any data.
-
-**Critical gap for production:** The dashboard currently has **no authentication layer**. Any user who can reach the dashboard URL can read all jobs, evaluations, and resume data, and can execute the Cleanup page deletion operations. For a personal self-hosted tool this is acceptable. For a multi-user product or any internet-facing deployment, authentication must be added before the service role key is used.
+**Authentication:** `dashboard/middleware.ts` uses `@supabase/ssr` `createServerClient` + `getUser()` on every request. Unauthenticated requests to any page or `/api/*` route are redirected to `/login` or receive a 401. Session inactivity timeout (default 2 hours, configurable via `SESSION_INACTIVITY_TIMEOUT_MINUTES`) is enforced in middleware via a `jha_last_active` cookie.
 
 ---
 

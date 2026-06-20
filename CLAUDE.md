@@ -132,25 +132,39 @@ job-hunt-agent/
 │       ├── test_deduplicator.py
 │       └── test_inserter.py
 ├── sql_migrations/
-│   ├── schema_preprocessing.sql          # Team 1 tables + handoff view
-│   ├── schema_dedup_helpers.sql          # increment_seen_batch() RPC function
-│   ├── schema_openclaw_processing.sql    # job_evaluations, pipeline_runs, v_ranked_jobs
-│   ├── add_ats_requirement_matches.sql   # proof layer table + indexes
-│   ├── add_ats_match_proof_view.sql      # v_ats_match_proof view
-│   ├── add_ats_dashboard_summary_view.sql # v_ats_evaluation_summary view
-│   ├── add_work_authorization.sql        # work_authorization JSONB column on resume_versions
-│   ├── add_relocation_notes.sql          # relocation_preference + relocation_notes on resume_versions
-│   ├── update_pending_jobs_view_priority.sql # adds priority column (pass=0, ambiguous=1) to v_pending_jobs
-│   ├── add_resume_structured_fields.sql     # adds relocation/work-auth structured fields to resume_versions (PII columns later dropped)
-│   ├── add_all_evaluated_jobs_view.sql      # v_all_evaluated_jobs — full eval history (no is_latest filter)
-│   ├── rename_views.sql                     # rename openclaw_* views/tables to pipeline_runs, v_pending_jobs, v_ranked_jobs, v_all_evaluated_jobs
-│   ├── add_application_stage.sql            # application_stage column on jobs (7 values: saved/applied/interviewing/offered/rejected/withdrawn/not_applied)
-│   ├── update_ranked_jobs_view.sql          # add application_stage to v_ranked_jobs
-│   ├── update_ats_summary_view.sql          # add application_stage + notes to v_ats_evaluation_summary
-│   ├── add_pipeline_config.sql              # pipeline_config table (key/value JSONB); seeds apify, pipeline, profile rows
-│   ├── add_analytics_rpcs.sql              # 9 aggregate SQL functions for the Analytics page (no raw rows fetched)
-│   ├── drop_resume_pii_columns.sql         # drops first_name, last_name, phone, email, linkedin_url, github_url from resume_versions
-│   └── add_is_latest_unique_index.sql      # partial unique index on job_evaluations(job_id) WHERE is_latest=true
+│   ├── setup/                               # Fresh DB setup — run these 5 files in order on any new Supabase project
+│   │   ├── 01_tables.sql                    # all 6 tables at current schema state (enums, user_id, constraints)
+│   │   ├── 02_indexes.sql                   # all indexes incl. per-user is_latest partial unique index
+│   │   ├── 03_rls.sql                       # enable RLS + ownership policies on all 6 tables
+│   │   ├── 04_views.sql                     # all 5 views with security_invoker = true
+│   │   └── 05_rpcs.sql                      # increment_seen_batch (user-scoped) + 9 analytics RPCs (SECURITY INVOKER)
+│   └── migrations/                          # Historical dev journey — incremental changes applied to the running DB
+│       ├── schema_preprocessing.sql         # original: jobs, resume_versions, v_pending_jobs
+│       ├── schema_dedup_helpers.sql         # original: increment_seen_batch() RPC
+│       ├── schema_openclaw_processing.sql   # original: job_evaluations, pipeline_runs, v_ranked_jobs
+│       ├── add_ats_requirement_matches.sql  # proof layer table + indexes
+│       ├── add_ats_match_proof_view.sql     # v_ats_match_proof view
+│       ├── add_ats_dashboard_summary_view.sql # v_ats_evaluation_summary view
+│       ├── add_work_authorization.sql       # work_authorization JSONB on resume_versions
+│       ├── add_relocation_notes.sql         # relocation_preference + relocation_notes on resume_versions
+│       ├── update_pending_jobs_view_priority.sql # priority column (pass=0, ambiguous=1) on v_pending_jobs
+│       ├── add_resume_structured_fields.sql # relocation/work-auth structured fields on resume_versions (PII columns later dropped)
+│       ├── add_all_evaluated_jobs_view.sql  # v_all_evaluated_jobs — full eval history (no is_latest filter)
+│       ├── rename_views.sql                 # rename openclaw_* to pipeline_runs, v_pending_jobs, v_ranked_jobs, v_all_evaluated_jobs
+│       ├── add_application_stage.sql        # application_stage column on jobs (7 values)
+│       ├── update_ranked_jobs_view.sql      # add application_stage to v_ranked_jobs
+│       ├── update_ats_summary_view.sql      # add application_stage + notes to v_ats_evaluation_summary
+│       ├── add_pipeline_config.sql          # pipeline_config table (key/value JSONB); seeds apify, pipeline, profile rows
+│       ├── add_analytics_rpcs.sql           # 9 aggregate SQL functions for Analytics page
+│       ├── drop_resume_pii_columns.sql      # drops name, email, phone, linkedin_url, github_url from resume_versions
+│       ├── add_is_latest_unique_index.sql   # partial unique index on job_evaluations(job_id) WHERE is_latest=true
+│       ├── add_user_id_columns.sql          # Phase 2.2: user_id FK on all 6 tables
+│       ├── backfill_user_id.sql             # Phase 2.2: backfill existing rows with owner UUID
+│       ├── fix_unique_constraints.sql       # Phase 2.2: NOT NULL + UNIQUE(listing_link,user_id) + pipeline_config composite PK
+│       ├── update_is_latest_index_multiuser.sql # Phase 2.2: replace is_latest index with (job_id, user_id) variant
+│       ├── enable_rls_policies.sql          # Phase 2.2: RLS + ownership policies on all 6 tables
+│       ├── recreate_views_security_invoker.sql  # Phase 2.2: all 5 views with security_invoker = true + user_id in SELECT
+│       └── update_rpcs_user_scoped.sql      # Phase 2.2: analytics RPCs → SECURITY INVOKER; increment_seen_batch + p_user_id
 ├── docs/
 │   └── bhargav_handoff/                 # 12 Team 2 handoff docs (architecture, schema, runbook, etc.)
 ├── dashboard/                           # Next.js dashboard (see dashboard/README.md)
@@ -159,14 +173,16 @@ job-hunt-agent/
 └── CLAUDE.md
 ```
 
-**Migration order:** `schema_preprocessing.sql` → `schema_dedup_helpers.sql` → `schema_openclaw_processing.sql` → `add_ats_requirement_matches.sql` → `add_ats_match_proof_view.sql` → `add_ats_dashboard_summary_view.sql` → `add_work_authorization.sql` → `add_relocation_notes.sql` → `update_pending_jobs_view_priority.sql` → `add_resume_structured_fields.sql` → `add_all_evaluated_jobs_view.sql` → `rename_views.sql` → `add_application_stage.sql` → `update_ranked_jobs_view.sql` → `update_ats_summary_view.sql` → `add_pipeline_config.sql` → `add_analytics_rpcs.sql` → `drop_resume_pii_columns.sql` → `add_is_latest_unique_index.sql`
+**New DB:** run `setup/01_tables.sql` → `02_indexes.sql` → `03_rls.sql` → `04_views.sql` → `05_rpcs.sql` in order.
+
+**Migration order (historical dev DB):** `migrations/schema_preprocessing.sql` → `schema_dedup_helpers.sql` → `schema_openclaw_processing.sql` → `add_ats_requirement_matches.sql` → `add_ats_match_proof_view.sql` → `add_ats_dashboard_summary_view.sql` → `add_work_authorization.sql` → `add_relocation_notes.sql` → `update_pending_jobs_view_priority.sql` → `add_resume_structured_fields.sql` → `add_all_evaluated_jobs_view.sql` → `rename_views.sql` → `add_application_stage.sql` → `update_ranked_jobs_view.sql` → `update_ats_summary_view.sql` → `add_pipeline_config.sql` → `add_analytics_rpcs.sql` → `drop_resume_pii_columns.sql` → `add_is_latest_unique_index.sql` → `add_user_id_columns.sql` → `backfill_user_id.sql` → `fix_unique_constraints.sql` → `update_is_latest_index_multiuser.sql` → `enable_rls_policies.sql` → `recreate_views_security_invoker.sql` → `update_rpcs_user_scoped.sql`
 
 ## Database Schema
 
 ### `jobs` table (core state machine)
 
 - `jd` — HTML-stripped plain text
-- `listing_link` — UNIQUE; dedup key
+- `listing_link` — UNIQUE(listing_link, user_id); dedup key scoped per user
 - `prefilter_decision` — `not_run` → `pass | ambiguous | discard | error`
 - `agent_status` — `not_ready` → `pending` → `in_progress | skipped` → `evaluated | error`
 - `final_bucket` — `QUALIFIED | AMBIGUOUS | DISQUALIFIED`
