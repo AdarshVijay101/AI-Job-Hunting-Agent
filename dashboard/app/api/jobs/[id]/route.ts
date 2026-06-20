@@ -26,7 +26,7 @@ export async function PATCH(
   }
 
   try {
-    const sb = await getSupabaseClient()
+    const sb = getSupabaseClient()
     const { error } = await sb.from('jobs').update(update).eq('id', id)
     if (error) return NextResponse.json({ error: 'Database update failed' }, { status: 500 })
     return NextResponse.json({ id })

@@ -6,7 +6,7 @@ import { getSupabaseClient } from '@/lib/supabase/server'
 import type { AgentRun } from '@/lib/utils/runs'
 
 async function fetchRuns(): Promise<AgentRun[]> {
-  const sb = await getSupabaseClient()
+  const sb = getSupabaseClient()
   const { data, error } = await sb
     .from('pipeline_runs')
     .select('id, run_type, model_name, status, input_count, evaluated_count, qualified_count, ambiguous_count, disqualified_count, error_count, error_message, started_at, completed_at')

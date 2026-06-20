@@ -6,7 +6,7 @@ export async function POST(
   { params }: { params: Promise<{ id: string }> }
 ) {
   const { id } = await params
-  const sb = await getSupabaseClient()
+  const sb = getSupabaseClient()
 
   // Deactivate all others, then activate the target
   await sb.from('resume_versions').update({ is_active: false }).neq('id', id)

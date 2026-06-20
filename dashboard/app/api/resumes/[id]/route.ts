@@ -9,7 +9,7 @@ export async function PATCH(
   const { id } = await params
   const fields: ResumeFields = await req.json()
   const resume_text = assembleResumeText(fields)
-  const sb = await getSupabaseClient()
+  const sb = getSupabaseClient()
 
   const work_authorization: WorkAuthorization | null = fields.auth_status
     ? { status: fields.auth_status as WorkAuthorization['status'], needs_sponsorship: !!fields.auth_needs_sponsorship, notes: fields.auth_notes || '' }
@@ -35,7 +35,7 @@ export async function DELETE(
   { params }: { params: Promise<{ id: string }> }
 ) {
   const { id } = await params
-  const sb = await getSupabaseClient()
+  const sb = getSupabaseClient()
 
   const { data: resume } = await sb
     .from('resume_versions')

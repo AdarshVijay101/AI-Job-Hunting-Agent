@@ -1,8 +1,6 @@
 import { NextResponse } from 'next/server'
 import { getSupabaseClient } from '@/lib/supabase/server'
 
-type SupabaseClient = Awaited<ReturnType<typeof getSupabaseClient>>
-
 function cutoffDate(days: number): string {
   const d = new Date()
   d.setDate(d.getDate() - days)
@@ -10,7 +8,7 @@ function cutoffDate(days: number): string {
 }
 
 async function countRule(
-  sb: SupabaseClient,
+  sb: ReturnType<typeof getSupabaseClient>,
   rule: string,
   days: number,
 ): Promise<number> {
@@ -45,7 +43,7 @@ export async function GET(req: Request) {
   const terminal     = Number(url.searchParams.get('terminal')     ?? 30)
 
   try {
-    const sb = await getSupabaseClient()
+    const sb = getSupabaseClient()
     const [pendingCount, disqualifiedCount, skippedCount, errorCount, terminalCount] = await Promise.all([
       countRule(sb, 'pending',      pending),
       countRule(sb, 'disqualified', disqualified),

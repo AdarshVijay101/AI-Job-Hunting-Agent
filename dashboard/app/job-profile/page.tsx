@@ -6,7 +6,7 @@ import { getSupabaseClient } from '@/lib/supabase/server'
 import type { ResumeVersion } from '@/lib/utils/resume'
 
 async function fetchResumes(): Promise<ResumeVersion[]> {
-  const sb = await getSupabaseClient()
+  const sb = getSupabaseClient()
   const { data, error } = await sb
     .from('resume_versions')
     .select('*')

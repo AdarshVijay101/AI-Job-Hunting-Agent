@@ -6,7 +6,7 @@ export async function GET(
   { params }: { params: Promise<{ evaluationId: string }> }
 ) {
   const { evaluationId } = await params
-  const sb = await getSupabaseClient()
+  const sb = getSupabaseClient()
 
   const { data, error } = await sb
     .from('v_ats_match_proof')

@@ -333,7 +333,7 @@ All routes are Next.js Route Handlers (server-side). All use `getSupabaseClient(
 | `GET /api/cleanup/preview` | GET | Returns row counts for all 4 cleanup rules given retention days | Days parsed as Number, defaults applied |
 | `DELETE /api/cleanup` | DELETE | Deletes matching rows from `jobs` table per rule + cutoff date | Rule validated against allowlist; days must be ≥ 1 |
 | `POST /api/resumes` | POST | Creates a new resume version in `resume_versions` | No explicit required-field check; Supabase enforces NOT NULL |
-| `PATCH /api/resumes/[id]` | PATCH | Updates an existing resume version | Ownership enforced via RLS (user JWT) |
+| `PATCH /api/resumes/[id]` | PATCH | Updates an existing resume version | No ownership check (single-user) |
 | `DELETE /api/resumes/[id]` | DELETE | Deletes a resume version | Rejects if `is_active = true` |
 | `POST /api/resumes/[id]/activate` | POST | Sets `is_active = true`, deactivates all others | No |
 
