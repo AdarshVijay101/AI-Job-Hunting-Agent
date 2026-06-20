@@ -1,6 +1,12 @@
 import { createServerClient } from '@supabase/ssr'
 import { NextResponse, type NextRequest } from 'next/server'
 
+// Configurable via SESSION_INACTIVITY_TIMEOUT_MINUTES env var. Default: 120 (2 hours).
+const INACTIVITY_TIMEOUT_MS =
+  parseInt(process.env.SESSION_INACTIVITY_TIMEOUT_MINUTES ?? '120', 10) * 60 * 1000
+
+const LAST_ACTIVE_COOKIE = 'jha_last_active'
+
 export async function middleware(request: NextRequest) {
   let response = NextResponse.next({ request })
 
@@ -34,6 +40,39 @@ export async function middleware(request: NextRequest) {
 
   // Always set x-pathname so layout can conditionally render sidebar
   response.headers.set('x-pathname', pathname)
+
+  if (user) {
+    const now = Date.now()
+    const lastActiveCookie = request.cookies.get(LAST_ACTIVE_COOKIE)
+    const lastActive = lastActiveCookie ? parseInt(lastActiveCookie.value, 10) : null
+
+    if (lastActive !== null && now - lastActive > INACTIVITY_TIMEOUT_MS) {
+      // Inactivity timeout exceeded — sign out server-side.
+      // signOut() triggers setAll which writes cookie deletions onto `response`.
+      await supabase.auth.signOut()
+
+      const loginUrl = request.nextUrl.clone()
+      loginUrl.pathname = '/login'
+      const redirectResponse = NextResponse.redirect(loginUrl)
+
+      // Transfer auth cookie deletions from `response` (written by setAll) to the redirect.
+      response.cookies.getAll().forEach((cookie) => {
+        redirectResponse.cookies.set(cookie.name, cookie.value, cookie)
+      })
+      redirectResponse.cookies.delete(LAST_ACTIVE_COOKIE)
+      return redirectResponse
+    }
+
+    // Stamp the current time. Cookie auto-expires after the timeout window so a
+    // closed browser with no return visit also clears the activity marker.
+    response.cookies.set(LAST_ACTIVE_COOKIE, String(now), {
+      httpOnly: true,
+      sameSite: 'lax',
+      secure: process.env.NODE_ENV === 'production',
+      maxAge: Math.ceil(INACTIVITY_TIMEOUT_MS / 1000),
+      path: '/',
+    })
+  }
 
   if (!user) {
     if (isLoginPage || isAuthPage) return response

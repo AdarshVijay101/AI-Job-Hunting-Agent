@@ -5,7 +5,7 @@ import { assembleResumeText, type ResumeFields, type WorkAuthorization } from '@
 export async function POST(req: Request) {
   const fields: ResumeFields = await req.json()
   const resume_text = assembleResumeText(fields)
-  const sb = getSupabaseClient()
+  const sb = await getSupabaseClient()
 
   const work_authorization: WorkAuthorization | null = fields.auth_status
     ? { status: fields.auth_status as WorkAuthorization['status'], needs_sponsorship: !!fields.auth_needs_sponsorship, notes: fields.auth_notes || '' }

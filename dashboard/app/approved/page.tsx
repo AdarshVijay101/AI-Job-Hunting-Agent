@@ -9,7 +9,7 @@ import type { ApprovedJob } from '@/lib/utils/approved'
 type SearchParams = Record<string, string | string[] | undefined>
 
 async function fetchApprovedPage(searchParams: SearchParams): Promise<{ jobs: ApprovedJob[]; total: number; sources: string[] }> {
-  const sb = getSupabaseClient()
+  const sb = await getSupabaseClient()
   const { page, pageSize, sort, dir, filters } = parseApprovedParams(searchParams)
   const from = (page - 1) * pageSize
   const to   = from + pageSize - 1

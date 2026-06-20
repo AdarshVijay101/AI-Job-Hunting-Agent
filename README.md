@@ -75,23 +75,19 @@ ATS_PROOF_LAYER_ENABLED=true
 ATS_DECISION_MODE=practical     # practical | strict | aggressive
 ```
 
-### Run Migrations
+### Run Migrations (new Supabase project)
 
-Run in order in the Supabase SQL editor:
+Run the 5 setup files in order in the Supabase SQL editor:
 
 ```
-sql_migrations/schema_preprocessing.sql           # jobs, resume_versions, v_pending_jobs
-sql_migrations/schema_dedup_helpers.sql           # increment_seen_batch() RPC
-sql_migrations/schema_openclaw_processing.sql     # job_evaluations, pipeline_runs, v_ranked_jobs
-sql_migrations/add_ats_requirement_matches.sql    # proof layer table
-sql_migrations/add_ats_match_proof_view.sql       # v_ats_match_proof view
-sql_migrations/add_ats_dashboard_summary_view.sql # v_ats_evaluation_summary view
-sql_migrations/add_work_authorization.sql         # work_authorization JSONB on resume_versions
-sql_migrations/add_relocation_notes.sql           # relocation_preference + relocation_notes on resume_versions
-sql_migrations/update_pending_jobs_view_priority.sql # priority column on v_pending_jobs
-sql_migrations/add_resume_structured_fields.sql   # structured fields (name, email, linkedin, etc.) on resume_versions
-sql_migrations/add_all_evaluated_jobs_view.sql    # v_all_evaluated_jobs — full eval history per job
+sql_migrations/setup/01_tables.sql   # all 6 tables with current schema (user_id, constraints, RLS-ready)
+sql_migrations/setup/02_indexes.sql  # all indexes incl. per-user is_latest partial unique index
+sql_migrations/setup/03_rls.sql      # enable RLS + ownership policies on all 6 tables
+sql_migrations/setup/04_views.sql    # all 5 views with security_invoker = true
+sql_migrations/setup/05_rpcs.sql     # increment_seen_batch (user-scoped) + 9 analytics RPCs
 ```
+
+The historical incremental migration files are in `sql_migrations/migrations/` for reference.
 
 ---
 

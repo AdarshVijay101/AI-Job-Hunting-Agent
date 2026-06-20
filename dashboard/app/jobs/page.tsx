@@ -9,7 +9,7 @@ import type { AllJob } from '@/lib/utils/jobs'
 type SearchParams = Record<string, string | string[] | undefined>
 
 async function fetchJobsPage(searchParams: SearchParams): Promise<{ jobs: AllJob[]; total: number; sources: string[] }> {
-  const sb = getSupabaseClient()
+  const sb = await getSupabaseClient()
   const { page, pageSize, sort, dir, filters } = parseJobsParams(searchParams)
   const from = (page - 1) * pageSize
   const to   = from + pageSize - 1

@@ -9,7 +9,7 @@ import type {
 } from '@/lib/utils/analytics'
 
 async function fetchAnalyticsData() {
-  const sb = getSupabaseClient()
+  const sb = await getSupabaseClient()
 
   const [
     { data: overviewRows,       error: e1 },
