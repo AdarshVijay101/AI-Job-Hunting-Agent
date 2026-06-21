@@ -448,7 +448,7 @@ Week 1  Prompt Caching (#1)                        ⏸ BACKLOG — Anthropic-onl
         Auth middleware + login page (#15 auth)     ✅ Done [middleware.ts + /login + /auth/callback + /auth/reset-password]
                                                            Note: CSP uses 'unsafe-eval' in dev only (webpack HMR); prod CSP is strict
 
-Week 2  PII consent gate (#15 consent)              ❌ TODO [activate route + consent modal + add_consent_column.sql]
+Week 2  PII consent gate (#15 consent)              ✅ Done [activate route requires {consent:true} + consent modal + add_consent_column.sql; also fixed missing user_id on resume INSERT + activate deactivation scoped to user]
         Schema migrations + backfill                ✅ Done [add_user_id_columns.sql, backfill_user_id.sql, fix_unique_constraints.sql]
         Enable RLS + policies                       ✅ Done [enable_rls_policies.sql]
         Recreate all five views (security_invoker)  ✅ Done [recreate_views_security_invoker.sql — includes v_pending_jobs]
@@ -458,6 +458,8 @@ Week 2  PII consent gate (#15 consent)              ❌ TODO [activate route + c
         Switch dashboard client to user JWT         ✅ Done [dashboard/lib/supabase/server.ts — anon key + @supabase/ssr cookies]
         Switch export routes to user JWT            ✅ Done [all export routes use await getSupabaseClient()]
         Inactivity session timeout (2h default)     ✅ Done [dashboard/middleware.ts — jha_last_active cookie, SESSION_INACTIVITY_TIMEOUT_MINUTES]
+        Password reset flow                         ✅ Done [middleware exempts /api/auth/*; "Forgot password?" link on login page calls resetPasswordForEmail with PKCE redirectTo]
+                                                           ⚠️  NOT YET TESTED end-to-end — hit Supabase 2 emails/hour rate limit; retest when limit resets
         *** IDOR paths closed — auth + RLS + client switch landed together ***
 
 Week 3  Thread user_id through Python pipeline      [inserter, deduplicator, orchestrator, 2 days]

@@ -195,10 +195,12 @@ This section tracks blockers for deploying the system for more than one user. It
 ### 15. Authentication & Access Control ✅ Done (Phase 2.2)
 
 **What was added:**
-- Supabase Auth (email/password) integrated via `@supabase/ssr` in `dashboard/middleware.ts`. Every request calls `getUser()` which re-validates the JWT with the Supabase server. Unauthenticated requests to any `app/` page redirect to `/login`; unauthenticated API calls return 401.
+- Supabase Auth (email/password) integrated via `@supabase/ssr` in `dashboard/middleware.ts`. Every request calls `getUser()` which re-validates the JWT with the Supabase server. Unauthenticated requests to any `app/` page redirect to `/login`; unauthenticated API calls return 401. `/api/auth/*` is exempted from the 401 guard so the PKCE callback route is reachable before a session exists.
 - Dashboard switched from `SUPABASE_SERVICE_ROLE_KEY` to `NEXT_PUBLIC_SUPABASE_ANON_KEY` + user JWT cookie. RLS on all six tables enforces row-level ownership (`auth.uid() = user_id`). Views use `security_invoker = true`.
 - Session inactivity timeout (default 2 hours) enforced in middleware via `jha_last_active` cookie; configurable via `SESSION_INACTIVITY_TIMEOUT_MINUTES` env var.
-- Login page, PKCE callback route, password reset page, and logout API route added.
+- Login page with inline "Forgot password?" toggle — calls `resetPasswordForEmail()` with `redirectTo: /api/auth/callback` (PKCE); shows confirmation once email is sent.
+- PKCE callback route (`/api/auth/callback`), password reset page (`/auth/reset-password`), and logout API route added.
+- PII consent gate: activating a resume profile requires explicit user consent. `POST /api/resumes/[id]/activate` requires `{ consent: true }` in the request body; rejects with 400 otherwise. Consent timestamp written to `resume_versions.consent_given_at`. Frontend shows a modal disclosing that resume text will be sent to a third-party AI provider before the activate API call fires.
 
 ---
 
