@@ -23,6 +23,7 @@ CREATE TABLE public.resume_versions (
     work_authorization    jsonb,
     relocation_preference text,
     relocation_notes      text,
+    consent_given_at      timestamptz,
     user_id               uuid        NOT NULL REFERENCES auth.users(id)
 );
 

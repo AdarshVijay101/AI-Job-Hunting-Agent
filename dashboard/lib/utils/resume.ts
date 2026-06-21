@@ -37,6 +37,7 @@ export interface ResumeVersion {
   relocation_preference: RelocationPreference | null
   relocation_notes: string | null
   work_authorization: WorkAuthorization | null
+  consent_given_at: string | null
 }
 
 export interface ResumeFields {

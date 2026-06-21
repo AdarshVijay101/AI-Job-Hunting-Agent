@@ -4,6 +4,7 @@ import { useState, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
 import { Plus, CheckCircle, Circle, Eye, Pencil, Trash2 } from 'lucide-react'
 import { SlidePanel } from '@/components/ui/SlidePanel'
+import { ConfirmModal } from '@/components/ui/ConfirmModal'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { ResumeForm } from '@/components/resumes/ResumeForm'
 import { formatDate } from '@/lib/utils/transforms'
@@ -64,9 +65,10 @@ export function ResumeManager({ initialResumes }: Props) {
   const [viewOpen, setViewOpen]       = useState(false)
   const [editing, setEditing]         = useState<ResumeVersion | undefined>(undefined)
   const [viewing, setViewing]         = useState<ResumeVersion | undefined>(undefined)
-  const [deleteError, setDeleteError] = useState<string | null>(null)
-  const [activating, setActivating]   = useState<string | null>(null)
-  const [deleting, setDeleting]       = useState<string | null>(null)
+  const [deleteError, setDeleteError]       = useState<string | null>(null)
+  const [activating, setActivating]         = useState<string | null>(null)
+  const [deleting, setDeleting]             = useState<string | null>(null)
+  const [consentTarget, setConsentTarget]   = useState<ResumeVersion | null>(null)
 
   useEffect(() => { setResumes(initialResumes) }, [initialResumes])
 
@@ -93,10 +95,16 @@ export function ResumeManager({ initialResumes }: Props) {
     router.refresh()
   }
 
-  async function handleActivate(id: string) {
+  async function handleConsentConfirm() {
+    if (!consentTarget) return
+    const id = consentTarget.id
     setActivating(id)
-    setDeleteError(null)
-    await fetch(`/api/resumes/${id}/activate`, { method: 'POST' })
+    setConsentTarget(null)
+    await fetch(`/api/resumes/${id}/activate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ consent: true }),
+    })
     setActivating(null)
     router.refresh()
   }
@@ -116,6 +124,25 @@ export function ResumeManager({ initialResumes }: Props) {
 
   return (
     <>
+      {/* PII consent modal */}
+      <ConfirmModal
+        open={consentTarget !== null}
+        title="Confirm AI Evaluation Consent"
+        confirmLabel="I Consent — Activate Profile"
+        onConfirm={handleConsentConfirm}
+        onCancel={() => setConsentTarget(null)}
+        loading={activating !== null}
+      >
+        <p>
+          Activating <strong className="text-zinc-900 dark:text-zinc-100">{consentTarget?.resume_name ?? 'this profile'}</strong> means
+          your resume text will be sent to a third-party AI provider on each evaluation run.
+        </p>
+        <p className="text-xs text-zinc-500 dark:text-zinc-400">
+          This includes all experience, skills, work authorization, and location data you have entered.
+          You can deactivate this profile at any time by activating a different one.
+        </p>
+      </ConfirmModal>
+
       {/* View panel */}
       <SlidePanel
         open={viewOpen}
@@ -207,7 +234,7 @@ export function ResumeManager({ initialResumes }: Props) {
                 <div className="flex items-center gap-1 shrink-0">
                   {!r.is_active && (
                     <button
-                      onClick={() => handleActivate(r.id)}
+                      onClick={() => setConsentTarget(r)}
                       disabled={activating === r.id}
                       className="h-7 rounded border border-gray-300 bg-white px-2.5 text-xs text-zinc-600 hover:text-zinc-900 disabled:opacity-40 disabled:cursor-not-allowed dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-400 dark:hover:text-zinc-100 transition-colors"
                     >
