@@ -74,8 +74,12 @@ export async function middleware(request: NextRequest) {
     })
   }
 
+  // /api/auth/* must be reachable unauthenticated — PKCE callback exchanges the
+  // one-time code for a session before any user object exists.
+  const isAuthApiRoute = pathname.startsWith('/api/auth/')
+
   if (!user) {
-    if (isLoginPage || isAuthPage) return response
+    if (isLoginPage || isAuthPage || isAuthApiRoute) return response
     if (isApiRoute) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     const loginUrl = request.nextUrl.clone()
     loginUrl.pathname = '/login'
