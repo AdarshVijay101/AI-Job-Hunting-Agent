@@ -7,9 +7,12 @@ import { Plus, X, ChevronDown, ChevronUp } from 'lucide-react'
 // ─── Types ──────────────────────────────────────────────────────────────────
 
 interface Props {
-  apify:    Record<string, unknown>
-  pipeline: Record<string, unknown>
-  profile:  Record<string, unknown>
+  apify:             Record<string, unknown>
+  apifyLastSaved:    string | null
+  pipeline:          Record<string, unknown>
+  pipelineLastSaved: string | null
+  profile:           Record<string, unknown>
+  profileLastSaved:  string | null
 }
 
 // ─── Shared primitives ───────────────────────────────────────────────────────
@@ -17,18 +20,21 @@ interface Props {
 const inputCls = 'h-8 w-full rounded border border-gray-300 bg-white px-2 text-xs text-zinc-700 focus:outline-none focus:ring-1 focus:ring-indigo-500 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200'
 const labelCls = 'block mb-1 text-xs font-medium text-zinc-600 dark:text-zinc-400'
 
-function SectionCard({ title, children, onSave, saving, saved, error, defaultOpen = true }: {
+function SectionCard({ title, children, onSave, saving, saved, error, lastSaved, defaultOpen = true }: {
   title: string
   children: React.ReactNode
   onSave: () => void
   saving: boolean
   saved: boolean
   error: string | null
+  lastSaved: string | null
   defaultOpen?: boolean
 }) {
   const [open, setOpen] = useState(defaultOpen)
+  const isNew = lastSaved === null
+
   return (
-    <div className="rounded-lg border border-gray-200 dark:border-zinc-800 bg-white dark:bg-zinc-900/50">
+    <div className={`rounded-lg border bg-white dark:bg-zinc-900/50 ${isNew ? 'border-amber-300 dark:border-amber-700' : 'border-gray-200 dark:border-zinc-800'}`}>
       <div
         className="flex items-center justify-between px-5 py-4 cursor-pointer select-none"
         onClick={() => setOpen(o => !o)}
@@ -36,6 +42,10 @@ function SectionCard({ title, children, onSave, saving, saved, error, defaultOpe
         <div className="flex items-center gap-2">
           {open ? <ChevronUp size={14} className="text-zinc-400" /> : <ChevronDown size={14} className="text-zinc-400" />}
           <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">{title}</h2>
+          {isNew
+            ? <span className="rounded-full bg-amber-100 dark:bg-amber-900/40 px-2 py-0.5 text-xs text-amber-700 dark:text-amber-400">Not saved yet</span>
+            : <span className="text-xs text-zinc-400 dark:text-zinc-600">Last saved {new Date(lastSaved).toLocaleDateString()}</span>
+          }
         </div>
         <div className="flex items-center gap-2" onClick={e => e.stopPropagation()}>
           {saved && <span className="text-xs text-green-500">Saved</span>}
@@ -143,7 +153,7 @@ const ALL_KNOWN_BASE_FIELDS = new Set([...KNOWN_LIST_FIELDS, ...KNOWN_BOOL_FIELD
 
 // ─── Section: Apify ───────────────────────────────────────────────────────────
 
-function ApifySection({ initial }: { initial: Record<string, unknown> }) {
+function ApifySection({ initial, lastSaved }: { initial: Record<string, unknown>; lastSaved: string | null }) {
   const router = useRouter()
   const base0 = (initial.base ?? {}) as Record<string, unknown>
 
@@ -153,7 +163,7 @@ function ApifySection({ initial }: { initial: Record<string, unknown> }) {
   const [bools, setBools] = useState<Record<string, boolean>>(
     Object.fromEntries(KNOWN_BOOL_FIELDS.map(f => [f, !!(base0[f])]))
   )
-  const [timeRange,       setTimeRange]       = useState(String(base0.timeRange       ?? '24h'))
+  const [timeRange,       setTimeRange]       = useState(String(base0.timeRange       ?? ''))
   const [limit,           setLimit]           = useState(String(base0.limit           ?? 200))
   const [descriptionType, setDescriptionType] = useState(String(base0.descriptionType ?? 'text'))
 
@@ -161,6 +171,12 @@ function ApifySection({ initial }: { initial: Record<string, unknown> }) {
   const extraInitial = Object.fromEntries(Object.entries(base0).filter(([k]) => !ALL_KNOWN_BASE_FIELDS.has(k)))
   const [extraJson, setExtraJson]   = useState(JSON.stringify(extraInitial, null, 2))
   const [extraError, setExtraError] = useState<string | null>(null)
+
+  // datePostedAfter and timeRange are mutually exclusive in Apify — detect which is active
+  function parsedExtra(): Record<string, unknown> {
+    try { return JSON.parse(extraJson) } catch { return {} }
+  }
+  const datePostedAfterActive = !!(parsedExtra().datePostedAfter)
 
   const [runsJson, setRunsJson]   = useState(JSON.stringify(initial.runs ?? [], null, 2))
   const [runsError, setRunsError] = useState<string | null>(null)
@@ -182,8 +198,10 @@ function ApifySection({ initial }: { initial: Record<string, unknown> }) {
     if (!Array.isArray(runs)) { setRunsError('Must be a JSON array'); return null }
     setRunsError(null)
 
+    const hasDatePostedAfter = !!(extra.datePostedAfter)
     const base: Record<string, unknown> = {
-      ...(timeRange.trim() ? { timeRange: timeRange.trim() } : {}),
+      // timeRange and datePostedAfter are mutually exclusive; omit timeRange when datePostedAfter is set
+      ...(!hasDatePostedAfter && timeRange.trim() ? { timeRange: timeRange.trim() } : {}),
       limit: Number(limit),
       descriptionType: descriptionType.trim() || 'text',
       ...Object.fromEntries(KNOWN_BOOL_FIELDS.map(f => [f, bools[f]])),
@@ -208,11 +226,24 @@ function ApifySection({ initial }: { initial: Record<string, unknown> }) {
   }
 
   return (
-    <SectionCard title="Apify Search" onSave={handleSave} saving={saving} saved={saved} error={error}>
+    <SectionCard title="Apify Search" onSave={handleSave} saving={saving} saved={saved} error={error} lastSaved={lastSaved}>
       <div className="grid grid-cols-3 gap-3">
         <div>
-          <label className={labelCls}>Time Range</label>
-          <input value={timeRange} onChange={e => setTimeRange(e.target.value)} placeholder="e.g. 24h" className={inputCls} />
+          <label className={labelCls}>
+            Time Range
+            {datePostedAfterActive && (
+              <span className="ml-1.5 text-amber-500 font-normal normal-case">
+                — ignored (datePostedAfter is set)
+              </span>
+            )}
+          </label>
+          <input
+            value={timeRange}
+            onChange={e => setTimeRange(e.target.value)}
+            placeholder="e.g. 24h"
+            disabled={datePostedAfterActive}
+            className={`${inputCls} disabled:opacity-40 disabled:cursor-not-allowed`}
+          />
         </div>
         <div>
           <label className={labelCls}>Limit (per run)</label>
@@ -245,7 +276,7 @@ function ApifySection({ initial }: { initial: Record<string, unknown> }) {
 
 // ─── Section: Pipeline ────────────────────────────────────────────────────────
 
-function PipelineSection({ initial }: { initial: Record<string, unknown> }) {
+function PipelineSection({ initial, lastSaved }: { initial: Record<string, unknown>; lastSaved: string | null }) {
   const router = useRouter()
   const llm0     = (initial.llm     ?? {}) as Record<string, unknown>
   const exports0 = (initial.exports ?? {}) as Record<string, unknown>
@@ -279,7 +310,7 @@ function PipelineSection({ initial }: { initial: Record<string, unknown> }) {
   }
 
   return (
-    <SectionCard title="Pipeline Settings" onSave={handleSave} saving={saving} saved={saved} error={error}>
+    <SectionCard title="Pipeline Settings" onSave={handleSave} saving={saving} saved={saved} error={error} lastSaved={lastSaved}>
       <div className="grid grid-cols-2 gap-3">
         <div>
           <label className={labelCls}>Max jobs per run</label>
@@ -327,7 +358,7 @@ const ELIGIBILITY_FLAGS: { key: string; label: string }[] = [
   { key: 'clearance_eligible', label: 'Clearance eligible (conditional phrases → ambiguous)' },
 ]
 
-function ProfileSection({ initial }: { initial: Record<string, unknown> }) {
+function ProfileSection({ initial, lastSaved }: { initial: Record<string, unknown>; lastSaved: string | null }) {
   const router = useRouter()
   const elig0  = (initial.eligibility ?? {}) as Record<string, boolean>
   const [flags, setFlags] = useState<Record<string, boolean>>(
@@ -351,7 +382,7 @@ function ProfileSection({ initial }: { initial: Record<string, unknown> }) {
   }
 
   return (
-    <SectionCard title="Eligibility Flags" onSave={handleSave} saving={saving} saved={saved} error={error}>
+    <SectionCard title="Eligibility Flags" onSave={handleSave} saving={saving} saved={saved} error={error} lastSaved={lastSaved}>
       <div className="space-y-3">
         {ELIGIBILITY_FLAGS.map(f => (
           <Toggle key={f.key} label={f.label} checked={flags[f.key]} onChange={v => setFlags(fl => ({ ...fl, [f.key]: v }))} />
@@ -363,12 +394,24 @@ function ProfileSection({ initial }: { initial: Record<string, unknown> }) {
 
 // ─── Root ─────────────────────────────────────────────────────────────────────
 
-export function SettingsPage({ apify, pipeline, profile }: Props) {
+export function SettingsPage({ apify, apifyLastSaved, pipeline, pipelineLastSaved, profile, profileLastSaved }: Props) {
+  const noneConfigured = apifyLastSaved === null && pipelineLastSaved === null && profileLastSaved === null
+
   return (
     <div className="space-y-6">
-      <ApifySection    initial={apify} />
-      <PipelineSection initial={pipeline} />
-      <ProfileSection  initial={profile} />
+      {noneConfigured && (
+        <div className="rounded-lg border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/30 px-5 py-4">
+          <p className="text-sm font-medium text-amber-800 dark:text-amber-300">Welcome — your settings haven&apos;t been saved yet</p>
+          <p className="mt-1 text-xs text-amber-700 dark:text-amber-400">
+            The form shows suggested defaults, but nothing is stored for your account.
+            Fill in each section below and hit <strong>Save</strong> before running the pipeline —
+            otherwise runs will fail or use no configuration.
+          </p>
+        </div>
+      )}
+      <ApifySection    initial={apify}    lastSaved={apifyLastSaved} />
+      <PipelineSection initial={pipeline} lastSaved={pipelineLastSaved} />
+      <ProfileSection  initial={profile}  lastSaved={profileLastSaved} />
     </div>
   )
 }
