@@ -1,8 +1,7 @@
 import type { Metadata } from 'next'
 import { Inter } from 'next/font/google'
-import { headers } from 'next/headers'
 import './globals.css'
-import { Sidebar } from '@/components/layout/Sidebar'
+import { SidebarWrapper } from '@/components/layout/SidebarWrapper'
 
 const inter = Inter({ subsets: ['latin'] })
 
@@ -11,15 +10,11 @@ export const metadata: Metadata = {
   description: 'Pipeline monitor and job review dashboard',
 }
 
-export default async function RootLayout({
+export default function RootLayout({
   children,
 }: {
   children: React.ReactNode
 }) {
-  const headersList = await headers()
-  const pathname = headersList.get('x-pathname') ?? ''
-  const showSidebar = pathname !== '/login' && !pathname.startsWith('/auth/')
-
   return (
     <html lang="en" suppressHydrationWarning>
       <head>
@@ -31,16 +26,7 @@ export default async function RootLayout({
         />
       </head>
       <body className={`${inter.className} antialiased`}>
-        {showSidebar ? (
-          <div className="flex h-screen overflow-hidden">
-            <Sidebar />
-            <main className="flex-1 overflow-y-auto p-6">
-              {children}
-            </main>
-          </div>
-        ) : (
-          children
-        )}
+        <SidebarWrapper>{children}</SidebarWrapper>
       </body>
     </html>
   )
