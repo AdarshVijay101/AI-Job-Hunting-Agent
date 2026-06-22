@@ -531,9 +531,9 @@ Week 3  --- Dashboard fixes first (do before Python work) ---
         Fix pipeline_config loading                 [config_loader.py, 0.5 day]
         Add stale in_progress reset on task start   [pipeline_orchestrator.py, 0.5 day]
         Replace print() with logging module + thread user_id into all log output [all pipeline files, 1 day] ★ L6 L7
-        Add performance indexes                     [add_performance_indexes.sql, 0.5 day]
+        Add performance indexes                     ✅ Done [add_performance_indexes.sql — jobs_user_status_idx, jobs_user_stage_bucket_idx, job_evaluations_job_latest_idx, ats_proof_eval_idx; setup/02_indexes.sql updated for fresh DBs]
         --- Compliance ---
-        GDPR consent record: add consent_provider + consent_text_version columns [migration + activate route, 0.5 day] ★ L4
+        GDPR consent record: add consent_provider + consent_text_version columns ✅ Done [add_consent_audit_columns.sql — ALTER TABLE resume_versions ADD COLUMN consent_provider TEXT, consent_text_version TEXT; setup/01_tables.sql updated for fresh DBs] ★ L4
         Consent withdrawal mechanism                [profile UI + api/resumes/[id]/activate, 1 day] ★ L5
 
 Week 4  ⚠️  Architecture decision required before building: FastAPI+APScheduler (simpler, no Redis,

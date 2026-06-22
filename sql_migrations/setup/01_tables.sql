@@ -24,6 +24,8 @@ CREATE TABLE public.resume_versions (
     relocation_preference text,
     relocation_notes      text,
     consent_given_at      timestamptz,
+    consent_provider      text,
+    consent_text_version  text,
     user_id               uuid        NOT NULL REFERENCES auth.users(id)
 );
 
