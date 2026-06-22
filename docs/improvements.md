@@ -204,47 +204,31 @@ This section tracks blockers for deploying the system for more than one user. It
 
 ---
 
-### 16. API Error Response Sanitization
+### 16. API Error Response Sanitization ✅ Done
 
 **What:** All `/api/*` routes currently proxy raw Supabase error messages directly into the HTTP response body. Supabase/PostgREST error payloads include table names, column names, constraint names, and sometimes query fragments (e.g. `'duplicate key value violates unique constraint "jobs_listing_link_key"'`). This gives an unauthenticated caller a free schema map.
-
-**Current state:** In `app/api/cleanup/route.ts`, if a `DELETE` call fails, the error is returned as:
-```json
-{ "error": "<raw Supabase error message>" }
-```
-
-**Fix:** Catch the Supabase error in each API route, log it server-side (for debugging), and return only a generic message to the caller:
-```json
-{ "error": "Database error. Check server logs." }
-```
 
 **Impact:** Medium — eliminates information leakage that aids schema enumeration. No functional change for legitimate callers.
 
 **Effort:** Low — a one-line change per API route file (there are currently ~7 routes). Add a shared `handleDbError()` utility in `lib/utils/` to keep it consistent.
 
+**Implementation:** All Next.js API routes now catch Supabase/DB errors, log them server-side, and return only generic strings to the caller (e.g. `"Database error"`, `"Failed to update"`). Raw Supabase error objects never reach the HTTP response body.
+
 ---
 
-### 17. HTTPS / TLS Enforcement
+### 17. HTTPS / TLS Enforcement ✅ Done
 
 **What:** Next.js serves HTTP — it does not terminate TLS. The app has no mechanism to force HTTPS redirects or set `Strict-Transport-Security` headers. For any deployment beyond localhost, TLS must be provided by a reverse proxy layer (nginx, Caddy, Traefik, or a cloud load balancer).
-
-**Why it matters for a product:**
-- Once authentication is added (#15), session tokens and auth cookies travel in plaintext over HTTP without TLS
-- The Supabase service role key is never sent to the browser, but API route responses (evaluation data, job descriptions) travel unencrypted
-- Without `Strict-Transport-Security`, a browser will still try HTTP even if the proxy forces HTTPS
-
-**What to do:**
-1. Add `next.config.js` headers: `Strict-Transport-Security: max-age=31536000; includeSubDomains`
-2. Document that the deployment must sit behind a TLS-terminating reverse proxy
-3. For cloud deployments: Vercel, Railway, Render, Fly.io all provide TLS automatically — this is only a gap for self-hosted deployments
 
 **Impact:** Critical for any deployment outside of localhost.
 
 **Effort:** Low — header config is a one-liner in `next.config.js`. Reverse proxy setup is an infrastructure/deployment concern, not a code change.
 
+**Implementation:** `next.config.ts` sets HSTS, `X-Frame-Options: DENY`, `X-Content-Type-Options`, `Referrer-Policy`, `Permissions-Policy`, and CSP headers. CSP includes `'unsafe-eval'` in development only (required for webpack HMR / React Fast Refresh); production CSP is strict. `docker-compose.yml` and `nginx/nginx.conf` provide a TLS-terminating nginx proxy under `profiles: ["prod"]` (HTTP→HTTPS redirect + proxy to `jha-dashboard:3000`).
+
 ---
 
-### 18. Multi-Resume / Multi-Profile Support
+### 18. Multi-Resume / Multi-Profile Support 🔄 In Progress (Phase 2.2)
 
 **What:** The scoring engine is hardcoded to evaluate against a single "active" resume (`resume_versions` table with a single row). The profile flags (`config/profile.yaml`) are a single flat file. For a product serving multiple users, each user needs their own resume(s) and eligibility profile.
 
@@ -263,6 +247,8 @@ This section tracks blockers for deploying the system for more than one user. It
 **Impact:** High — architecturally significant; this is the largest single change required to turn the system into a product.
 
 **Effort:** High — requires schema migrations on 5 tables, RLS policy authoring, auth integration (#15), and updates to the Python pipeline to write `user_id` on every insert.
+
+**Progress (Phase 2.2):** Schema layer complete — `user_id` FK added to all 6 tables, existing rows backfilled, `UNIQUE(listing_link, user_id)` and `UNIQUE(user_id, key)` constraints in place, RLS enabled on all tables with ownership policies, all 5 views recreated with `security_invoker = true`, analytics RPCs parameterised by `user_id`, dashboard switched to anon key + user JWT. Remaining: thread `user_id` through the Python pipeline (inserter, deduplicator, orchestrator, config loader) — tracked as Week 3 in `phase2_plan.md`.
 
 ---
 
@@ -343,8 +329,8 @@ Optionally: add a CSV export retention policy that auto-deletes `outputs/opencla
 | 12 | Dashboard cleanup page | Medium | Medium | Dashboard | ✅ Done |
 | 13 | Server-side pagination (fix 1000-row cap) | High | Medium | Dashboard | ✅ Done |
 | 14 | Application Tracker (stage tagging for approved jobs) | High | Medium | Dashboard | ✅ Done |
-| 15 | Authentication & Access Control | Critical | Medium | Product | Pending |
-| 16 | API error response sanitization | Medium | Low | Product / Security | Pending |
-| 17 | HTTPS / TLS enforcement | Critical | Low (infra) | Product / Security | Pending |
-| 18 | Multi-resume / multi-profile support | High | High | Product | Pending |
+| 15 | Authentication & Access Control | Critical | Medium | Product | ✅ Done |
+| 16 | API error response sanitization | Medium | Low | Product / Security | ✅ Done |
+| 17 | HTTPS / TLS enforcement | Critical | Low (infra) | Product / Security | ✅ Done |
+| 18 | Multi-resume / multi-profile support | High | High | Product | 🔄 In Progress |
 | 19 | Job search configuration UI | Medium | Medium | Product / UX | ✅ Done |
