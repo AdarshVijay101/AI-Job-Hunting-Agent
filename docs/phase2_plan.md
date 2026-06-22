@@ -513,13 +513,15 @@ Week 2  PII consent gate (#15 consent)              ✅ Done [activate route req
         Switch export routes to user JWT            ✅ Done [all export routes use await getSupabaseClient()]
         Inactivity session timeout (2h default)     ✅ Done [dashboard/middleware.ts — jha_last_active cookie, SESSION_INACTIVITY_TIMEOUT_MINUTES]
         Password reset flow                         ✅ Done [middleware exempts /api/auth/*; "Forgot password?" link on login page calls resetPasswordForEmail with PKCE redirectTo]
-                                                           ⚠️  NOT YET TESTED end-to-end — hit Supabase 2 emails/hour rate limit; retest when limit resets
+                                                           ✅ Tested end-to-end — reset email received, PKCE callback exchanged, password updated, login with new password confirmed
         *** IDOR paths closed — auth + RLS + client switch landed together ***
 
 Week 3  --- Dashboard fixes first (do before Python work) ---
         Rate limiting on /login + /api/auth/*       [middleware.ts or Next.js Edge, 0.5 day] ★ H1
-        PATCH/DELETE return 404 on 0 rows affected  [api/jobs/[id], api/resumes/[id], 0.5 day] ★ L1
-        Sign jha_last_active cookie with HMAC       [middleware.ts, 0.5 day] ★ L2
+        PATCH/DELETE return 404 on 0 rows affected  ✅ Done [api/jobs/[id] adds .select('id') + empty-data check; api/resumes/[id] PATCH maps PGRST116 → 404; DELETE guards !resume → 404] ★ L1
+        Sign jha_last_active cookie with HMAC       ✅ Done [middleware.ts — Web Crypto HMAC-SHA256; tampered cookie forces immediate sign-out; missing cookie (fresh login) issues a fresh stamp; SESSION_COOKIE_SECRET env var required] ★ L2
+                                                           ⚠️  Known gap: deleting the cookie cannot be distinguished from a fresh login without server-side session state. A deleted cookie resets the inactivity timer. Closing this requires storing last_active in the DB (e.g. user_profiles.last_active_at) and checking it in middleware — deferred to a future hardening pass if inactivity enforcement becomes a hard requirement.
+                                                           Side-fix: SidebarWrapper.tsx (client component, usePathname) replaces the server-side x-pathname header check in layout.tsx so the sidebar correctly disappears on client-side redirects to /login without a flash.
         --- Python pipeline user_id threading ---
         Add PIPELINE_USER_ID to .env + validate UUID exists in auth.users at startup [run_pipeline.py, 0.5 day] ★ L3
         Thread user_id through Python pipeline      [inserter, deduplicator, orchestrator, 2 days]

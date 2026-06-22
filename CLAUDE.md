@@ -312,6 +312,11 @@ OLLAMA_BASE_URL=http://localhost:11434
 # ATS engine behavior
 ATS_PROOF_LAYER_ENABLED=true
 ATS_DECISION_MODE=practical     # practical | strict | aggressive
+
+# Dashboard session security
+SESSION_COOKIE_SECRET=           # Required: random 48-byte secret for HMAC-SHA256 signing of jha_last_active cookie
+                                 # Generate: openssl rand -base64 48
+SESSION_INACTIVITY_TIMEOUT_MINUTES=120  # Optional: inactivity timeout in minutes (default 120)
 ```
 
 ## LLM Diagnostics
