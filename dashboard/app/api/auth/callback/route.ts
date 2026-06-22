@@ -8,7 +8,7 @@ import { NextRequest, NextResponse } from 'next/server'
 export async function GET(request: NextRequest) {
   const { searchParams, origin } = new URL(request.url)
   const code = searchParams.get('code')
-  const type = searchParams.get('type') // 'invite' | 'recovery' | null
+  const next = searchParams.get('next') // e.g. /auth/reset-password
 
   if (!code) {
     return NextResponse.redirect(`${origin}/login?error=missing_code`)
@@ -35,11 +35,10 @@ export async function GET(request: NextRequest) {
     return NextResponse.redirect(`${origin}/login?error=invalid_code`)
   }
 
-  // Recovery (password reset) → send to password update form
-  if (type === 'recovery') {
-    return NextResponse.redirect(`${origin}/auth/reset-password`)
+  // Use the next param if present and is a safe internal path
+  if (next && next.startsWith('/') && !next.startsWith('//')) {
+    return NextResponse.redirect(`${origin}${next}`)
   }
 
-  // Invite or any other type → send to dashboard
   return NextResponse.redirect(`${origin}/approved`)
 }

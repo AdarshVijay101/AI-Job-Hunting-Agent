@@ -30,7 +30,7 @@ export default function LoginPage() {
       try {
         const supabase = getSupabaseBrowserClient()
         const { error: authError } = await supabase.auth.resetPasswordForEmail(parsed.data, {
-          redirectTo: `${window.location.origin}/api/auth/callback`,
+          redirectTo: `${window.location.origin}/api/auth/callback?next=/auth/reset-password`,
         })
         if (authError) { setError('Could not send reset email. Try again.'); return }
         setSent(true)
