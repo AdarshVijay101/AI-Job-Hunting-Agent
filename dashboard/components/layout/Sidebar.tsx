@@ -19,7 +19,6 @@ import {
 } from 'lucide-react'
 import { isActiveRoute } from '@/lib/utils/nav'
 import { ThemeToggle } from '@/components/ui/ThemeToggle'
-import { getSupabaseBrowserClient } from '@/lib/supabase/client'
 
 const NAV_ITEMS = [
   { href: '/approved',    label: 'Approved Jobs', icon: CheckCircle   },
@@ -36,10 +35,15 @@ export function Sidebar() {
   const pathname = usePathname()
   const router = useRouter()
   const [collapsed, setCollapsed] = useState(false)
+  const [logoutError, setLogoutError] = useState<string | null>(null)
 
   async function handleLogout() {
-    const supabase = getSupabaseBrowserClient()
-    await supabase.auth.signOut()
+    setLogoutError(null)
+    const res = await fetch('/api/auth/logout', { method: 'POST' })
+    if (res.status === 429) {
+      setLogoutError('Too many requests — please wait 15 minutes before signing out again.')
+      return
+    }
     router.push('/login')
     router.refresh()
   }
@@ -82,6 +86,9 @@ export function Sidebar() {
 
       {/* Bottom: theme toggle + logout + collapse button */}
       <div className={`border-t border-gray-200 dark:border-zinc-800 pt-3 pb-3 px-2 flex flex-col gap-1`}>
+        {logoutError && !collapsed && (
+          <p className="px-3 py-2 text-xs text-red-400 leading-snug">{logoutError}</p>
+        )}
         <ThemeToggle iconOnly={collapsed} />
         <button
           onClick={handleLogout}

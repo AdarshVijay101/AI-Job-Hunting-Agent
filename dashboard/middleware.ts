@@ -7,6 +7,35 @@ const INACTIVITY_TIMEOUT_MS =
 
 const LAST_ACTIVE_COOKIE = 'jha_last_active'
 
+// ── In-process rate limiter for auth routes ───────────────────────────────────
+// Module-level map persists for the lifetime of the Node.js process.
+// Covers dev mode and acts as a second layer behind nginx in production.
+// Not suitable for multi-instance deployments — use Redis or nginx there.
+
+const _authBuckets = new Map<string, { count: number; windowStart: number }>()
+const AUTH_RATE_WINDOW_MS = 15 * 60 * 1000  // 15 minutes
+const AUTH_RATE_LIMIT = 10                    // max requests per window per IP
+
+function checkAuthRateLimit(ip: string): boolean {
+  const now = Date.now()
+
+  // Prune expired buckets to prevent unbounded map growth.
+  const cutoff = now - AUTH_RATE_WINDOW_MS
+  for (const [key, bucket] of _authBuckets) {
+    if (bucket.windowStart < cutoff) _authBuckets.delete(key)
+  }
+
+  const bucket = _authBuckets.get(ip)
+  if (!bucket || now - bucket.windowStart > AUTH_RATE_WINDOW_MS) {
+    _authBuckets.set(ip, { count: 1, windowStart: now })
+    return false  // within limit
+  }
+
+  if (bucket.count >= AUTH_RATE_LIMIT) return true  // rate limited
+  bucket.count++
+  return false
+}
+
 // ── HMAC helpers (Web Crypto — available in Edge runtime) ────────────────────
 
 function toBase64url(buf: ArrayBuffer): string {
@@ -72,6 +101,27 @@ async function verifyCookieValue(value: string): Promise<number | null> {
 // ── Middleware ────────────────────────────────────────────────────────────────
 
 export async function middleware(request: NextRequest) {
+  const { pathname } = request.nextUrl
+
+  // Rate-limit PKCE callback only — the one auth route where code-exchange spam is possible.
+  // /api/auth/logout is intentionally excluded: users must always be able to sign out.
+  if (pathname === '/api/auth/callback') {
+    const ip =
+      request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ??
+      request.headers.get('x-real-ip') ??
+      'unknown'
+    if (checkAuthRateLimit(ip)) {
+      const body = JSON.stringify({ error: 'Too many requests. Please try again in 15 minutes.' })
+      return new NextResponse(body, {
+        status: 429,
+        headers: {
+          'Content-Type': 'application/json',
+          'Retry-After': String(AUTH_RATE_WINDOW_MS / 1000),
+        },
+      })
+    }
+  }
+
   let response = NextResponse.next({ request })
 
   const supabase = createServerClient(
@@ -97,7 +147,6 @@ export async function middleware(request: NextRequest) {
   // — getSession() trusts the local cookie without re-verifying with Supabase server.
   const { data: { user } } = await supabase.auth.getUser()
 
-  const { pathname } = request.nextUrl
   const isLoginPage = pathname === '/login'
   const isApiRoute = pathname.startsWith('/api/')
   const isAuthPage = pathname.startsWith('/auth/')

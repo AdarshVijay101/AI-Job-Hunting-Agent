@@ -517,7 +517,7 @@ Week 2  PII consent gate (#15 consent)              ✅ Done [activate route req
         *** IDOR paths closed — auth + RLS + client switch landed together ***
 
 Week 3  --- Dashboard fixes first (do before Python work) ---
-        Rate limiting on /login + /api/auth/*       [middleware.ts or Next.js Edge, 0.5 day] ★ H1
+        Rate limiting on /api/auth/callback         ✅ Done [middleware.ts in-process bucket (10 req/15 min/IP); nginx limit_req_zone same limit in prod; logout intentionally excluded — users must always be able to sign out; logout routes through /api/auth/logout server route so sidebar never calls supabase.auth.signOut() directly] ★ H1
         PATCH/DELETE return 404 on 0 rows affected  ✅ Done [api/jobs/[id] adds .select('id') + empty-data check; api/resumes/[id] PATCH maps PGRST116 → 404; DELETE guards !resume → 404] ★ L1
         Sign jha_last_active cookie with HMAC       ✅ Done [middleware.ts — Web Crypto HMAC-SHA256; tampered cookie forces immediate sign-out; missing cookie (fresh login) issues a fresh stamp; SESSION_COOKIE_SECRET env var required] ★ L2
                                                            ⚠️  Known gap: deleting the cookie cannot be distinguished from a fresh login without server-side session state. A deleted cookie resets the inactivity timer. Closing this requires storing last_active in the DB (e.g. user_profiles.last_active_at) and checking it in middleware — deferred to a future hardening pass if inactivity enforcement becomes a hard requirement.
