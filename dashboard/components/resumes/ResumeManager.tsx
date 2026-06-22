@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
-import { Plus, CheckCircle, Circle, Eye, Pencil, Trash2 } from 'lucide-react'
+import { Plus, CheckCircle, Circle, Eye, Pencil, Trash2, ShieldOff } from 'lucide-react'
 import { SlidePanel } from '@/components/ui/SlidePanel'
 import { ConfirmModal } from '@/components/ui/ConfirmModal'
 import { EmptyState } from '@/components/ui/EmptyState'
@@ -65,10 +65,12 @@ export function ResumeManager({ initialResumes }: Props) {
   const [viewOpen, setViewOpen]       = useState(false)
   const [editing, setEditing]         = useState<ResumeVersion | undefined>(undefined)
   const [viewing, setViewing]         = useState<ResumeVersion | undefined>(undefined)
-  const [deleteError, setDeleteError]       = useState<string | null>(null)
-  const [activating, setActivating]         = useState<string | null>(null)
-  const [deleting, setDeleting]             = useState<string | null>(null)
-  const [consentTarget, setConsentTarget]   = useState<ResumeVersion | null>(null)
+  const [deleteError, setDeleteError]         = useState<string | null>(null)
+  const [activating, setActivating]           = useState<string | null>(null)
+  const [deleting, setDeleting]               = useState<string | null>(null)
+  const [consentTarget, setConsentTarget]     = useState<ResumeVersion | null>(null)
+  const [withdrawTarget, setWithdrawTarget]   = useState<ResumeVersion | null>(null)
+  const [withdrawing, setWithdrawing]         = useState<string | null>(null)
 
   useEffect(() => { setResumes(initialResumes) }, [initialResumes])
 
@@ -109,6 +111,16 @@ export function ResumeManager({ initialResumes }: Props) {
     router.refresh()
   }
 
+  async function handleWithdrawConfirm() {
+    if (!withdrawTarget) return
+    const id = withdrawTarget.id
+    setWithdrawing(id)
+    setWithdrawTarget(null)
+    await fetch(`/api/resumes/${id}/withdraw-consent`, { method: 'POST' })
+    setWithdrawing(null)
+    router.refresh()
+  }
+
   async function handleDelete(r: ResumeVersion) {
     setDeleting(r.id)
     setDeleteError(null)
@@ -140,6 +152,24 @@ export function ResumeManager({ initialResumes }: Props) {
         <p className="text-xs text-zinc-500 dark:text-zinc-400">
           This includes all experience, skills, work authorization, and location data you have entered.
           You can deactivate this profile at any time by activating a different one.
+        </p>
+      </ConfirmModal>
+
+      {/* Consent withdrawal modal */}
+      <ConfirmModal
+        open={withdrawTarget !== null}
+        title="Withdraw AI Evaluation Consent"
+        confirmLabel="Withdraw Consent"
+        onConfirm={handleWithdrawConfirm}
+        onCancel={() => setWithdrawTarget(null)}
+        loading={withdrawing !== null}
+      >
+        <p>
+          This will deactivate <strong className="text-zinc-900 dark:text-zinc-100">{withdrawTarget?.resume_name ?? 'this profile'}</strong> and
+          stop it from being sent to any AI provider.
+        </p>
+        <p className="text-xs text-zinc-500 dark:text-zinc-400">
+          Your profile data is not deleted. You can re-activate it at any time by consenting again.
         </p>
       </ConfirmModal>
 
@@ -239,6 +269,17 @@ export function ResumeManager({ initialResumes }: Props) {
                       className="h-7 rounded border border-gray-300 bg-white px-2.5 text-xs text-zinc-600 hover:text-zinc-900 disabled:opacity-40 disabled:cursor-not-allowed dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-400 dark:hover:text-zinc-100 transition-colors"
                     >
                       {activating === r.id ? 'Activating…' : 'Activate'}
+                    </button>
+                  )}
+                  {r.is_active && r.consent_given_at && (
+                    <button
+                      onClick={() => setWithdrawTarget(r)}
+                      disabled={withdrawing === r.id}
+                      title="Withdraw AI evaluation consent"
+                      className="rounded p-1.5 text-zinc-400 hover:bg-red-50 hover:text-red-500 dark:text-zinc-500 dark:hover:bg-red-950/30 dark:hover:text-red-400 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                      aria-label="Withdraw consent"
+                    >
+                      <ShieldOff size={13} />
                     </button>
                   )}
                   <button

@@ -38,6 +38,8 @@ export interface ResumeVersion {
   relocation_notes: string | null
   work_authorization: WorkAuthorization | null
   consent_given_at: string | null
+  consent_provider: string | null
+  consent_text_version: string | null
 }
 
 export interface ResumeFields {
