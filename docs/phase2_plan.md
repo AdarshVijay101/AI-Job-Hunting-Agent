@@ -373,7 +373,61 @@ Add these as a dedicated `add_performance_indexes.sql` migration, run after the 
 
 ---
 
-**10. Notification Layer**
+**10. Security & Observability Gaps (Skill Review Findings)**
+
+Items identified by secure-code-guardian + fullstack-guardian review that are not covered in §6–9 above.
+
+**★ H1 — Rate limiting on auth endpoints**
+
+`/login` and `/api/auth/*` have no brute-force protection. An attacker can attempt unlimited password guesses. Fix: add rate limiting at the middleware or Vercel Edge layer — 10 attempts per 15 minutes per IP. Next.js options: `next-rate-limit`, Vercel Edge middleware `waitUntil`, or an upstream proxy rule in nginx.
+
+**★ L1 — PATCH/DELETE silently return 200 on 0 rows**
+
+When RLS filters out a row (e.g. user tries to update another user's job), Supabase returns success with an empty data array — no error. The API route returns 200. Not a security gap, but misleading. Add a row-count check after each mutating query: if `data` is empty or null, return 404. Applies to `PATCH /api/jobs/[id]` and `DELETE /api/resumes/[id]`.
+
+**★ L2 — `jha_last_active` inactivity cookie is unsigned**
+
+The cookie holds a millisecond epoch timestamp with no HMAC. An attacker who obtains both the Supabase session cookie and this cookie (requires session hijack — httpOnly prevents JS access) could set the timestamp forward and extend the session beyond the inactivity window. Fix: sign the value with `HMAC-SHA256` using a server-side secret (`SESSION_COOKIE_SECRET` env var). Verify the signature in middleware before trusting the timestamp.
+
+**★ L3 — `PIPELINE_USER_ID` not validated at startup**
+
+A misconfigured `.env` (wrong UUID, typo, stale value) causes the pipeline to silently write all rows under the wrong `user_id`. Fix: at the start of `run_pipeline.py`, query `auth.users` to confirm the UUID exists. If not found, raise `ValueError` and exit before any pipeline stage runs.
+
+**★ L4 — GDPR consent record is incomplete**
+
+`consent_given_at` timestamp records when consent was given but not what was consented to. For a proper audit trail add:
+- `consent_provider TEXT` — which LLM provider was configured at activation time (e.g. `anthropic/claude-sonnet-4-6`)
+- `consent_text_version TEXT` — version identifier of the disclosure text shown in the modal (increment this whenever the consent copy changes)
+
+SQL migration: `ALTER TABLE resume_versions ADD COLUMN consent_provider TEXT, ADD COLUMN consent_text_version TEXT;`
+Activate route: read `LLM_PROVIDER` + `LLM_MODEL` from env and write alongside `consent_given_at`.
+
+**★ L5 — No consent withdrawal mechanism**
+
+GDPR grants the right to withdraw consent at any time. Currently, the only way to stop a profile from being sent to an LLM is to delete it. Add a "Withdraw consent" action on the profile page that: sets `is_active = false`, nulls `consent_given_at`, `consent_provider`, `consent_text_version`. The profile remains in the DB (data is not deleted); it just cannot be used for evaluation until the user re-consents.
+
+**★ L6 — No `user_id` in pipeline log output**
+
+All pipeline `print()` statements have no user context. In multi-tenant mode, logs from two concurrent user runs are interleaved with no way to separate them. Fix: prefix every stage log line with `[user_id[:8]]` (first 8 chars of UUID is sufficient for identification). Fold into the Week 3 threading work — thread `user_id` through stage functions and prepend to every print.
+
+**★ L7 — `print()` instead of Python `logging` module**
+
+`print()` has no log levels (DEBUG/INFO/WARNING/ERROR), no timestamps, and no structured fields. Structured logs are required for any production observability tooling (Datadog, CloudWatch, Loki). Fix: replace all `print()` calls in the pipeline with `logging.getLogger(__name__)` calls at the appropriate level. Add a `logging.basicConfig` in entry-point scripts with format `%(asctime)s %(levelname)s [%(user_id)s] %(message)s` using a `LoggerAdapter` that injects `user_id`.
+
+**★ A1 — Scheduler architecture decision (must resolve before Week 4)**
+
+The plan commits to Celery + Redis. Skill review flags this as potentially over-engineered for the current scale:
+
+| Option | Infra added | Right when |
+|---|---|---|
+| FastAPI + APScheduler | 1 service (FastAPI) | <50 users, single-machine deployment, want simplicity |
+| Celery + Redis | 2 services (worker + Redis) | Need distributed workers, task retries with backoff, horizontal scaling |
+
+Both options support the same `PIPELINE_USER_ID` → `user_profiles` migration path. The "Run Pipeline" button in the dashboard calls `POST /api/pipeline/run` → FastAPI HTTP endpoint OR Celery task enqueue — the Next.js side is identical either way. Decision must be made before Week 4 build starts.
+
+---
+
+**11. Notification Layer**
 
 The pipeline previously delivered run summaries via Telegram (removed with OpenClaw). Replacement:
 
@@ -462,16 +516,28 @@ Week 2  PII consent gate (#15 consent)              ✅ Done [activate route req
                                                            ⚠️  NOT YET TESTED end-to-end — hit Supabase 2 emails/hour rate limit; retest when limit resets
         *** IDOR paths closed — auth + RLS + client switch landed together ***
 
-Week 3  Thread user_id through Python pipeline      [inserter, deduplicator, orchestrator, 2 days]
+Week 3  --- Dashboard fixes first (do before Python work) ---
+        Rate limiting on /login + /api/auth/*       [middleware.ts or Next.js Edge, 0.5 day] ★ H1
+        PATCH/DELETE return 404 on 0 rows affected  [api/jobs/[id], api/resumes/[id], 0.5 day] ★ L1
+        Sign jha_last_active cookie with HMAC       [middleware.ts, 0.5 day] ★ L2
+        --- Python pipeline user_id threading ---
+        Add PIPELINE_USER_ID to .env + validate UUID exists in auth.users at startup [run_pipeline.py, 0.5 day] ★ L3
+        Thread user_id through Python pipeline      [inserter, deduplicator, orchestrator, 2 days]
         Scope dedup query + increment_seen_batch    [deduplicator.py, 0.5 day]
         Scope v_pending_jobs + resume queries       [pipeline_orchestrator.py, 0.5 day]
         Fix is_active deactivation in activate route[api/resumes/[id]/activate, 0.5 day]
         Fix pipeline_config loading                 [config_loader.py, 0.5 day]
         Add stale in_progress reset on task start   [pipeline_orchestrator.py, 0.5 day]
-        Add PIPELINE_USER_ID to .env                [0.5 day]
+        Replace print() with logging module + thread user_id into all log output [all pipeline files, 1 day] ★ L6 L7
         Add performance indexes                     [add_performance_indexes.sql, 0.5 day]
+        --- Compliance ---
+        GDPR consent record: add consent_provider + consent_text_version columns [migration + activate route, 0.5 day] ★ L4
+        Consent withdrawal mechanism                [profile UI + api/resumes/[id]/activate, 1 day] ★ L5
 
-Week 4  user_profiles table + Celery scheduler      [2–3 days]
+Week 4  ⚠️  Architecture decision required before building: FastAPI+APScheduler (simpler, no Redis,
+        suitable for <50 users) vs Celery+Redis (distributed workers, right for horizontal scale).
+        Both support PIPELINE_USER_ID → scheduler discovery migration. Decide first. ★ A1
+        user_profiles table + chosen scheduler      [2–3 days]
         Global LLM concurrency cap in scheduler     [1 day]
         Phrase lists decision: shared or per-user   [0.5 day to decide + implement if per-user]
         Notification layer — Resend email           [2 days]
