@@ -26,7 +26,11 @@ export async function PATCH(
     resume_text,
   }).eq('id', id).select().single()
 
-  if (error) return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
+  if (error) {
+    if (error.code === 'PGRST116') return NextResponse.json({ error: 'Not found' }, { status: 404 })
+    return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
+  }
+  if (!data) return NextResponse.json({ error: 'Not found' }, { status: 404 })
   return NextResponse.json(data)
 }
 
@@ -43,7 +47,8 @@ export async function DELETE(
     .eq('id', id)
     .single()
 
-  if (resume?.is_active) {
+  if (!resume) return NextResponse.json({ error: 'Not found' }, { status: 404 })
+  if (resume.is_active) {
     return NextResponse.json(
       { error: 'Cannot delete the active resume. Activate another resume first.' },
       { status: 409 }
