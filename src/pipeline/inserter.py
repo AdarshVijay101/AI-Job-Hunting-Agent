@@ -3,7 +3,7 @@ from src.pipeline.html_stripper import strip_html
 from src.pipeline.location_fallback import resolve_location
 
 
-def insert_jobs(new_jobs: list[dict]) -> tuple[int, int]:
+def insert_jobs(new_jobs: list[dict], user_id: str) -> tuple[int, int]:
     if not new_jobs:
         print("Inserter: no new jobs to insert")
         return 0, 0
@@ -24,10 +24,11 @@ def insert_jobs(new_jobs: list[dict]) -> tuple[int, int]:
             "location":           resolve_location(job.get("location"), clean_jd),
             "prefilter_decision": "not_run",
             "agent_status":       "not_ready",
+            "user_id":            user_id,
         })
 
     try:
-        client.table("jobs").upsert(rows, on_conflict="listing_link", ignore_duplicates=True).execute()
+        client.table("jobs").upsert(rows, on_conflict="listing_link,user_id", ignore_duplicates=True).execute()
         print(f"Inserter: {len(rows)} upserted ({len(rows)} attempted)")
         return len(rows), 0
     except Exception as e:

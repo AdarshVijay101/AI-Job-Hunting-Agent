@@ -523,13 +523,12 @@ Week 3  --- Dashboard fixes first (do before Python work) ---
                                                            ⚠️  Known gap: deleting the cookie cannot be distinguished from a fresh login without server-side session state. A deleted cookie resets the inactivity timer. Closing this requires storing last_active in the DB (e.g. user_profiles.last_active_at) and checking it in middleware — deferred to a future hardening pass if inactivity enforcement becomes a hard requirement.
                                                            Side-fix: SidebarWrapper.tsx (client component, usePathname) replaces the server-side x-pathname header check in layout.tsx so the sidebar correctly disappears on client-side redirects to /login without a flash.
         --- Python pipeline user_id threading ---
-        Add PIPELINE_USER_ID to .env + validate UUID exists in auth.users at startup [run_pipeline.py, 0.5 day] ★ L3
-        Thread user_id through Python pipeline      [inserter, deduplicator, orchestrator, 2 days]
-        Scope dedup query + increment_seen_batch    [deduplicator.py, 0.5 day]
-        Scope v_pending_jobs + resume queries       [pipeline_orchestrator.py, 0.5 day]
-        Fix is_active deactivation in activate route[api/resumes/[id]/activate, 0.5 day]
-        Fix pipeline_config loading                 [config_loader.py, 0.5 day]
-        Add stale in_progress reset on task start   [pipeline_orchestrator.py, 0.5 day]
+        Add PIPELINE_USER_ID to .env + validate UUID exists in auth.users at startup ✅ Done [run_pipeline.py + run_cycle.py — uuid.UUID() format check + auth.admin.get_user_by_id() existence check; exits with clear error on missing/invalid/unknown UUID] ★ L3
+        Thread user_id through Python pipeline      ✅ Done [user_id param added to all stage functions in pipeline_orchestrator.py, deduplicator.py, inserter.py, pre_filter.py, config_loader.py; user_id written to job_evaluations/ats_requirement_matches/pipeline_runs inserts]
+        Scope dedup query + increment_seen_batch    ✅ Done [deduplicator.py — .eq("user_id") on SELECT; p_user_id on increment_seen_batch RPC]
+        Scope v_pending_jobs + resume queries       ✅ Done [pipeline_orchestrator.py — .eq("user_id") on v_pending_jobs and resume_versions; stale in_progress reset at eval stage start]
+        Fix pipeline_config loading                 ✅ Done [config_loader.py — load_config(key, user_id) adds .eq("user_id", user_id)]
+        Fix is_active deactivation in activate route ✅ Done (Week 2) [activate route already scoped: .eq("user_id", user.id)]
         Replace print() with logging module + thread user_id into all log output [all pipeline files, 1 day] ★ L6 L7
         Add performance indexes                     ✅ Done [add_performance_indexes.sql — jobs_user_status_idx, jobs_user_stage_bucket_idx, job_evaluations_job_latest_idx, ats_proof_eval_idx; setup/02_indexes.sql updated for fresh DBs]
         --- Compliance ---
@@ -539,6 +538,8 @@ Week 3  --- Dashboard fixes first (do before Python work) ---
 Week 4  ⚠️  Architecture decision required before building: FastAPI+APScheduler (simpler, no Redis,
         suitable for <50 users) vs Celery+Redis (distributed workers, right for horizontal scale).
         Both support PIPELINE_USER_ID → scheduler discovery migration. Decide first. ★ A1
+        Manual run trigger: POST /api/pipeline/run (Next.js) → Python HTTP endpoint [1 day]
+        "Run Pipeline" button in dashboard sidebar or Run History page   [0.5 day]
         user_profiles table + chosen scheduler      [2–3 days]
         Global LLM concurrency cap in scheduler     [1 day]
         Phrase lists decision: shared or per-user   [0.5 day to decide + implement if per-user]

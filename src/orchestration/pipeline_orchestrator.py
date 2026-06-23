@@ -267,10 +267,11 @@ def is_quota_error(e: Exception) -> bool:
     return False
 
 
-def save_failed_evaluation(supabase, job_id, run_id, provider, model_name, raw_response, parse_status, parse_error):
+def save_failed_evaluation(supabase, job_id, run_id, provider, model_name, raw_response, parse_status, parse_error, user_id):
     now_iso = datetime.now(timezone.utc).isoformat()
     supabase.table("job_evaluations").insert({
         "job_id": job_id,
+        "user_id": user_id,
         "agent_run_id": run_id,
         "model_name": model_name,
         "llm_output": {"raw_response": raw_response[:10000] if raw_response else None},
@@ -281,12 +282,12 @@ def save_failed_evaluation(supabase, job_id, run_id, provider, model_name, raw_r
         "decision": "DISQUALIFIED",
         "hard_gate_found": False,
     }).execute()
-    supabase.table("jobs").update({"agent_status": "error"}).eq("id", job_id).execute()
+    supabase.table("jobs").update({"agent_status": "error"}).eq("id", job_id).eq("user_id", user_id).execute()
 
 
-def save_valid_evaluation(supabase, job_id, run_id, provider, model_name, resume_id, raw_response, computed, parsed_json):
+def save_valid_evaluation(supabase, job_id, run_id, provider, model_name, resume_id, raw_response, computed, parsed_json, user_id):
     now_iso = datetime.now(timezone.utc).isoformat()
-    supabase.table("job_evaluations").update({"is_latest": False}).eq("job_id", job_id).execute()
+    supabase.table("job_evaluations").update({"is_latest": False}).eq("job_id", job_id).eq("user_id", user_id).execute()
 
     disqualification_reasons = []
     if computed.hard_disqualifier:
@@ -300,6 +301,7 @@ def save_valid_evaluation(supabase, job_id, run_id, provider, model_name, resume
 
     eval_data = {
         "job_id": job_id,
+        "user_id": user_id,
         "resume_id": resume_id,
         "agent_run_id": run_id,
         "model_name": model_name,
@@ -335,7 +337,7 @@ def save_valid_evaluation(supabase, job_id, run_id, provider, model_name, resume
         "final_bucket": computed.final_bucket,
         "latest_evaluated_at": now_iso,
         "agent_status": "evaluated",
-    }).eq("id", job_id).execute()
+    }).eq("id", job_id).eq("user_id", user_id).execute()
 
     if ATS_PROOF_LAYER_ENABLED and computed.requirement_matches:
         try:
@@ -344,6 +346,7 @@ def save_valid_evaluation(supabase, job_id, run_id, provider, model_name, resume
                 proof_rows.append({
                     "evaluation_id": eval_id,
                     "job_id": job_id,
+                    "user_id": user_id,
                     "resume_id": resume_id,
                     "requirement_type": rm.requirement_type,
                     "requirement_importance": rm.requirement_importance,
@@ -379,6 +382,7 @@ async def _evaluate_single_job_async(
     stats: dict,
     stats_lock: asyncio.Lock,
     semaphore: asyncio.Semaphore,
+    user_id: str,
     stop_on_quota_error: bool = False,
     quota_exhausted_flag: list = None,
 ) -> None:
@@ -405,7 +409,7 @@ async def _evaluate_single_job_async(
             try:
                 parsed_json = extract_json_object(raw_response)
             except (json.JSONDecodeError, ValueError) as e:
-                save_failed_evaluation(supabase, job_id, run_id, provider, model_name, raw_response, "invalid_json", str(e))
+                save_failed_evaluation(supabase, job_id, run_id, provider, model_name, raw_response, "invalid_json", str(e), user_id)
                 print(f"  [{job.get('company_name')}] PARSE ERROR: {e}")
                 async with stats_lock:
                     stats["parse_failed"] += 1
@@ -415,7 +419,7 @@ async def _evaluate_single_job_async(
             try:
                 llm_resp = LLMEvaluationResponse.model_validate(flatten_llm_json(parsed_json))
             except ValidationError as e:
-                save_failed_evaluation(supabase, job_id, run_id, provider, model_name, raw_response, "schema_error", str(e))
+                save_failed_evaluation(supabase, job_id, run_id, provider, model_name, raw_response, "schema_error", str(e), user_id)
                 print(f"  [{job.get('company_name')}] SCHEMA ERROR: {e}")
                 async with stats_lock:
                     stats["schema_failed"] += 1
@@ -424,7 +428,7 @@ async def _evaluate_single_job_async(
 
             decision_mode = os.getenv("ATS_DECISION_MODE", "practical").lower()
             computed = build_computed_evaluation(llm_resp, mode=decision_mode)
-            save_valid_evaluation(supabase, job_id, run_id, provider, model_name, resume_id, raw_response, computed, parsed_json)
+            save_valid_evaluation(supabase, job_id, run_id, provider, model_name, resume_id, raw_response, computed, parsed_json, user_id)
 
             bucket_key = computed.final_bucket.lower()
             print(f"  [{job.get('company_name')} | {job.get('job_title')}] → {computed.final_bucket} (score={computed.computed_ats_score})")
@@ -442,9 +446,9 @@ async def _evaluate_single_job_async(
                 print(f"  [{job.get('company_name')}] QUOTA ERROR: {e}")
             else:
                 if raw_response:
-                    save_failed_evaluation(supabase, job_id, run_id, provider, model_name, raw_response, "llm_error", str(e))
+                    save_failed_evaluation(supabase, job_id, run_id, provider, model_name, raw_response, "llm_error", str(e), user_id)
                 else:
-                    supabase.table("jobs").update({"agent_status": "error"}).eq("id", job_id).execute()
+                    supabase.table("jobs").update({"agent_status": "error"}).eq("id", job_id).eq("user_id", user_id).execute()
                 print(f"  [{job.get('company_name')}] ERROR: {e}")
             async with stats_lock:
                 stats["error"] += 1
@@ -452,56 +456,58 @@ async def _evaluate_single_job_async(
 
 # ─── Stages ─────────────────────────────────────────────────────────────
 
-def run_fetch_stage(config: dict) -> tuple[dict, list]:
+def run_fetch_stage(config: dict, user_id: str) -> tuple[dict, list]:
     started_at = datetime.now(timezone.utc).isoformat()
     try:
-        jobs = fetch_jobs()
+        jobs = fetch_jobs(user_id)
         return _build_stage_result("Fetch", "success", 0, len(jobs), 0, started_at), jobs
     except Exception as e:
         return _build_stage_result("Fetch", "failed", 0, 0, 1, started_at, [str(e)]), []
 
 
-def run_dedup_stage(config: dict, fetched_jobs: list) -> tuple[dict, list, list]:
+def run_dedup_stage(config: dict, fetched_jobs: list, user_id: str) -> tuple[dict, list, list]:
     started_at = datetime.now(timezone.utc).isoformat()
     try:
-        new_jobs, duplicates = deduplicate(fetched_jobs)
+        new_jobs, duplicates = deduplicate(fetched_jobs, user_id)
         return _build_stage_result("Dedup", "success", len(fetched_jobs), len(new_jobs), 0, started_at), new_jobs, duplicates
     except Exception as e:
         return _build_stage_result("Dedup", "failed", len(fetched_jobs), 0, 1, started_at, [str(e)]), [], []
 
 
-def run_insert_stage(config: dict, new_jobs: list) -> dict:
+def run_insert_stage(config: dict, new_jobs: list, user_id: str) -> dict:
     started_at = datetime.now(timezone.utc).isoformat()
     try:
-        inserted, errors = insert_jobs(new_jobs)
+        inserted, errors = insert_jobs(new_jobs, user_id)
         status = "success" if errors == 0 else "warning"
         return _build_stage_result("Insert", status, len(new_jobs), inserted, errors, started_at)
     except Exception as e:
         return _build_stage_result("Insert", "failed", len(new_jobs), 0, 1, started_at, [str(e)])
 
 
-def run_prefilter_stage(config: dict) -> dict:
+def run_prefilter_stage(config: dict, user_id: str) -> dict:
     started_at = datetime.now(timezone.utc).isoformat()
     try:
-        counts = run_prefilter(reprocess=False)
+        counts = run_prefilter(user_id, reprocess=False)
         return _build_stage_result("Prefilter", "success", 0, counts['pass'] + counts['ambiguous'] + counts['discard'], counts['error'], started_at, errors=[counts])
     except Exception as e:
         return _build_stage_result("Prefilter", "failed", 0, 0, 1, started_at, [str(e)])
 
 
-def run_evaluation_stage(config: dict) -> tuple[dict, dict]:
+def run_evaluation_stage(config: dict, user_id: str) -> tuple[dict, dict]:
     started_at = datetime.now(timezone.utc).isoformat()
     supabase = get_supabase_client()
 
-    resume_resp = supabase.table("resume_versions").select("*").eq("is_active", True).limit(1).execute()
+    # Reset stale in_progress rows from any previously crashed run for this user.
+    supabase.table("jobs").update({"agent_status": "pending"}).eq("user_id", user_id).eq("agent_status", "in_progress").execute()
+
+    resume_resp = supabase.table("resume_versions").select("*").eq("user_id", user_id).eq("is_active", True).limit(1).execute()
     if not resume_resp.data:
         return _build_stage_result("Evaluation", "failed", 0, 0, 1, started_at, ["No active resume found"]), {}
     active_resume = resume_resp.data[0]
 
     llm_config = config.get("llm", {})
     max_jobs = llm_config.get("max_jobs_per_run", 5)
-    
-    # Read provider-neutral config
+
     provider = os.getenv("LLM_PROVIDER", llm_config.get("provider", "openai")).lower()
     model_name = os.getenv("LLM_MODEL", llm_config.get("model", "gpt-4o"))
     max_tokens = int(os.getenv("LLM_MAX_TOKENS", os.getenv("ANTHROPIC_MAX_TOKENS", "12000")))
@@ -511,6 +517,7 @@ def run_evaluation_stage(config: dict) -> tuple[dict, dict]:
     pending_jobs_resp = (
         supabase.table("v_pending_jobs")
         .select("*")
+        .eq("user_id", user_id)
         .order("priority", desc=False)
         .order("date_added", desc=True)
         .limit(max_jobs)
@@ -525,6 +532,7 @@ def run_evaluation_stage(config: dict) -> tuple[dict, dict]:
         "run_type": "scheduled",
         "model_name": model_name,
         "resume_id": active_resume["id"],
+        "user_id": user_id,
         "status": "started",
         "input_count": len(pending_jobs),
     }).execute()
@@ -537,7 +545,7 @@ def run_evaluation_stage(config: dict) -> tuple[dict, dict]:
     concurrency = llm_config.get("max_concurrent_evaluations", 5)
 
     try:
-        supabase.table("jobs").update({"agent_status": "in_progress"}).in_("id", job_ids).execute()
+        supabase.table("jobs").update({"agent_status": "in_progress"}).in_("id", job_ids).eq("user_id", user_id).execute()
 
         print(f"  Evaluating {len(pending_jobs)} jobs (concurrency={concurrency})")
 
@@ -558,6 +566,7 @@ def run_evaluation_stage(config: dict) -> tuple[dict, dict]:
                     stats=stats,
                     stats_lock=lock,
                     semaphore=sem,
+                    user_id=user_id,
                     stop_on_quota_error=stop_on_quota_error,
                     quota_exhausted_flag=quota_exhausted_flag,
                 )
@@ -569,7 +578,7 @@ def run_evaluation_stage(config: dict) -> tuple[dict, dict]:
         quota_exhausted = quota_exhausted_flag[0]
         if quota_exhausted:
             quota_error_message = f"LLM provider quota limit reached after {stats['evaluated']} evaluations"
-            supabase.table("jobs").update({"agent_status": "pending"}).in_("id", job_ids).eq("agent_status", "in_progress").execute()
+            supabase.table("jobs").update({"agent_status": "pending"}).in_("id", job_ids).eq("user_id", user_id).eq("agent_status", "in_progress").execute()
             supabase.table("pipeline_runs").update({"status": "failed", "error_message": quota_error_message, "evaluated_count": stats["evaluated"], "completed_at": datetime.now(timezone.utc).isoformat()}).eq("id", run_id).execute()
             return _build_stage_result("Evaluation", "warning", len(pending_jobs), stats["evaluated"], stats["error"], started_at, [quota_error_message]), stats
         else:
@@ -578,18 +587,18 @@ def run_evaluation_stage(config: dict) -> tuple[dict, dict]:
             return _build_stage_result("Evaluation", status, len(pending_jobs), stats["evaluated"], stats["error"], started_at), stats
 
     except Exception as e:
-        supabase.table("jobs").update({"agent_status": "error"}).in_("id", job_ids).eq("agent_status", "in_progress").execute()
+        supabase.table("jobs").update({"agent_status": "error"}).in_("id", job_ids).eq("user_id", user_id).eq("agent_status", "in_progress").execute()
         supabase.table("pipeline_runs").update({"status": "failed", "error_message": str(e), "completed_at": datetime.now(timezone.utc).isoformat()}).eq("id", run_id).execute()
         return _build_stage_result("Evaluation", "failed", len(pending_jobs), stats["evaluated"], stats["error"] + 1, started_at, [str(e)]), stats
 
 
-def run_verification_stage(config: dict) -> dict:
+def run_verification_stage(config: dict, user_id: str) -> dict:
     started_at = datetime.now(timezone.utc).isoformat()
     supabase = get_supabase_client()
     errors = []
 
     try:
-        evals = supabase.table("job_evaluations").select("id, job_id, resume_id").eq("is_latest", True).order("evaluated_at", desc=True).limit(5).execute().data
+        evals = supabase.table("job_evaluations").select("id, job_id, resume_id").eq("user_id", user_id).eq("is_latest", True).order("evaluated_at", desc=True).limit(5).execute().data
         for eval_row in evals:
             proofs = supabase.table("ats_requirement_matches").select("id, job_id, resume_id").eq("evaluation_id", eval_row["id"]).execute().data
             if not proofs:
@@ -598,7 +607,7 @@ def run_verification_stage(config: dict) -> dict:
                 if p["job_id"] != eval_row["job_id"] or p["resume_id"] != eval_row["resume_id"]:
                     errors.append(f"Proof row {p['id']} ID mismatch")
 
-        failed_evals = supabase.table("job_evaluations").select("id").like("reasoning_summary", "Failed%").order("evaluated_at", desc=True).limit(10).execute().data
+        failed_evals = supabase.table("job_evaluations").select("id").eq("user_id", user_id).like("reasoning_summary", "Failed%").order("evaluated_at", desc=True).limit(10).execute().data
         for fe in failed_evals:
             proofs = supabase.table("ats_requirement_matches").select("id").eq("evaluation_id", fe["id"]).execute().data
             if proofs:
@@ -611,10 +620,63 @@ def run_verification_stage(config: dict) -> dict:
 
 
 
-def run_full_cycle(config: dict, skip_fetch: bool = False) -> dict:
+def validate_user_readiness(user_id: str) -> None:
+    """Pre-flight check: ensure the user has config rows and a consented active resume.
+
+    Raises ValueError with a clear message if any prerequisite is missing so the
+    pipeline exits before making any Apify calls or DB writes.
+    """
+    supabase = get_supabase_client()
+    errors = []
+
+    # 1. All three pipeline_config rows must exist for this user.
+    required_keys = ("apify", "pipeline", "profile")
+    existing = {
+        row["key"]
+        for row in supabase.table("pipeline_config")
+        .select("key")
+        .eq("user_id", user_id)
+        .in_("key", list(required_keys))
+        .execute()
+        .data
+    }
+    missing_keys = [k for k in required_keys if k not in existing]
+    if missing_keys:
+        errors.append(
+            f"Missing pipeline_config rows: {missing_keys}. "
+            "The user must complete Settings setup before running the pipeline."
+        )
+
+    # 2. An active resume with explicit consent must exist.
+    resume_resp = (
+        supabase.table("resume_versions")
+        .select("id, consent_given_at")
+        .eq("user_id", user_id)
+        .eq("is_active", True)
+        .limit(1)
+        .execute()
+    )
+    if not resume_resp.data:
+        errors.append(
+            "No active resume found. "
+            "The user must create and activate a profile before running the pipeline."
+        )
+    elif resume_resp.data[0].get("consent_given_at") is None:
+        errors.append(
+            "Active resume has no consent record. "
+            "The user must re-activate the profile and confirm AI evaluation consent."
+        )
+
+    if errors:
+        raise ValueError("User is not ready to run the pipeline:\n  " + "\n  ".join(errors))
+
+
+def run_full_cycle(config: dict, user_id: str, skip_fetch: bool = False) -> dict:
     print("=== Starting JHA Pipeline ===")
     if not os.getenv("SUPABASE_URL") or not os.getenv("SUPABASE_SERVICE_ROLE_KEY"):
         raise ValueError("Error: SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY not set in .env.")
+
+    validate_user_readiness(user_id)
 
     results = {}
     prefilter_res = {"errors": [], "status": "skipped"}
@@ -630,40 +692,40 @@ def run_full_cycle(config: dict, skip_fetch: bool = False) -> dict:
         results["prefilter"] = prefilter_res
     else:
         print("\n[1] Fetching jobs...")
-        fetch_res, fetched_jobs = run_fetch_stage(config)
+        fetch_res, fetched_jobs = run_fetch_stage(config, user_id)
         results["fetch"] = fetch_res
         if fetch_res["status"] == "failed":
             print(f"Fetch failed: {fetch_res['errors']}")
             return results
 
         print("\n[2] Deduplicating...")
-        dedup_res, new_jobs, duplicates = run_dedup_stage(config, fetched_jobs)
+        dedup_res, new_jobs, duplicates = run_dedup_stage(config, fetched_jobs, user_id)
         results["dedup"] = dedup_res
         if dedup_res["status"] == "failed":
             print(f"  [!] Dedup failed: {dedup_res['errors']}")
             return results
 
         print("\n[3] Inserting jobs...")
-        insert_res = run_insert_stage(config, new_jobs)
+        insert_res = run_insert_stage(config, new_jobs, user_id)
         results["insert"] = insert_res
         if insert_res["status"] == "failed":
             print(f"  [!] Insert failed: {insert_res['errors']}")
             return results
 
         print("\n[4] Prefiltering...")
-        prefilter_res = run_prefilter_stage(config)
+        prefilter_res = run_prefilter_stage(config, user_id)
         results["prefilter"] = prefilter_res
         if prefilter_res["status"] == "failed":
             print(f"  [!] Prefilter failed: {prefilter_res['errors']}")
 
     print("\n[5] Evaluating...")
-    eval_res, stats = run_evaluation_stage(config)
+    eval_res, stats = run_evaluation_stage(config, user_id)
     results["evaluation"] = eval_res
     if eval_res["status"] in ("failed", "warning") and eval_res.get("errors"):
         print(f"  [!] Evaluation {eval_res['status']}: {eval_res['errors']}")
 
     print("\n[6] Verifying proof...")
-    ver_res = run_verification_stage(config)
+    ver_res = run_verification_stage(config, user_id)
     results["verification"] = ver_res
     if ver_res["status"] == "failed":
         print(f"  [!] Verification warnings: {ver_res['errors']}")

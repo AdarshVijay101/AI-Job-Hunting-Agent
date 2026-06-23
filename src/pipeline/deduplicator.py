@@ -5,7 +5,7 @@ from src.db import get_supabase_client
 _BATCH_SIZE = 100
 
 
-def deduplicate(jobs: list[dict]) -> tuple[list[dict], list[dict]]:
+def deduplicate(jobs: list[dict], user_id: str) -> tuple[list[dict], list[dict]]:
     if not jobs:
         return [], []
 
@@ -19,6 +19,7 @@ def deduplicate(jobs: list[dict]) -> tuple[list[dict], list[dict]]:
             client.table("jobs")
             .select("listing_link")
             .in_("listing_link", batch)
+            .eq("user_id", user_id)
             .execute()
         )
         known_links.update(row["listing_link"] for row in response.data)
@@ -33,7 +34,7 @@ def deduplicate(jobs: list[dict]) -> tuple[list[dict], list[dict]]:
     if duplicate_jobs:
         dup_links = [j["listing_link"] for j in duplicate_jobs]
         now = datetime.now(timezone.utc).isoformat()
-        client.rpc("increment_seen_batch", {"p_links": dup_links, "p_now": now}).execute()
+        client.rpc("increment_seen_batch", {"p_links": dup_links, "p_now": now, "p_user_id": user_id}).execute()
 
     print(f"Dedup: {len(new_jobs)} new, {len(duplicate_jobs)} duplicates")
     return new_jobs, duplicate_jobs

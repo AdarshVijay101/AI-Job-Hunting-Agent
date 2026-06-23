@@ -296,6 +296,7 @@ SUPABASE_SERVICE_ROLE_KEY=
 
 # Apify (Team 1)
 APIFY_TOKEN=
+APIFY_ACTOR_ID=       # Global fallback — used when actor_id is absent from a user's apify pipeline_config row
 
 # LLM (Team 2) — provider is fully pluggable, no code changes needed to switch
 LLM_PROVIDER=anthropic          # anthropic | openai | deepseek | qwen | openai_compatible | ollama
@@ -310,6 +311,10 @@ QWEN_API_KEY=
 OPENAI_COMPATIBLE_API_KEY=
 OPENAI_COMPATIBLE_BASE_URL=
 OLLAMA_BASE_URL=http://localhost:11434
+
+# Pipeline user identity (required for all pipeline runs)
+PIPELINE_USER_ID=              # Supabase Auth UUID of the account that owns pipeline rows
+                               # Validated at startup — must exist in auth.users
 
 # ATS engine behavior
 ATS_PROOF_LAYER_ENABLED=true

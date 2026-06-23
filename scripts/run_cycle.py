@@ -5,6 +5,7 @@ JHA Pipeline Cycle Runner
 import argparse
 import os
 import sys
+import uuid
 from dotenv import load_dotenv
 
 # Force UTF-8 stdout on Windows to avoid charmap codec errors with Unicode
@@ -13,13 +14,37 @@ if sys.platform == "win32" and hasattr(sys.stdout, "reconfigure"):
     sys.stderr.reconfigure(encoding="utf-8", errors="replace")
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-from src.orchestration.pipeline_orchestrator import run_full_cycle
-from src.config_loader import load_config as _load_db_config
-
 load_dotenv()
 
-def load_config():
-    return _load_db_config("pipeline")
+from src.orchestration.pipeline_orchestrator import run_full_cycle, validate_user_readiness
+from src.config_loader import load_config as _load_db_config
+from src.db import get_supabase_client
+
+
+def _resolve_user_id() -> str:
+    raw = os.getenv("PIPELINE_USER_ID", "").strip()
+    if not raw:
+        raise ValueError(
+            "PIPELINE_USER_ID is not set in .env. "
+            "Set it to the Supabase Auth UUID of the account that owns this pipeline run."
+        )
+    try:
+        uid = str(uuid.UUID(raw))
+    except ValueError:
+        raise ValueError(f"PIPELINE_USER_ID '{raw}' is not a valid UUID.")
+
+    client = get_supabase_client()
+    try:
+        resp = client.auth.admin.get_user_by_id(uid)
+        if not resp or not resp.user:
+            raise ValueError(f"PIPELINE_USER_ID '{uid}' does not exist in auth.users.")
+    except Exception as e:
+        if "does not exist" in str(e) or isinstance(e, ValueError):
+            raise
+        raise ValueError(f"Could not verify PIPELINE_USER_ID '{uid}': {e}")
+
+    return uid
+
 
 def main():
     parser = argparse.ArgumentParser(description="JHA Pipeline Runner")
@@ -39,9 +64,18 @@ def main():
     if args.llm_temperature is not None:
         os.environ["LLM_TEMPERATURE"] = str(args.llm_temperature)
 
-    config = load_config()
+    user_id = _resolve_user_id()
+    print(f"[uid: {user_id[:8]}…]")
+
     try:
-        orchestrator_result = run_full_cycle(config, skip_fetch=args.skip_fetch)
+        validate_user_readiness(user_id)
+    except ValueError as e:
+        print(f"\n[!] {e}")
+        sys.exit(1)
+
+    config = _load_db_config("pipeline", user_id)
+    try:
+        orchestrator_result = run_full_cycle(config, user_id, skip_fetch=args.skip_fetch)
     except Exception as e:
         print(f"\n[!] Uncaught exception: {e}")
         sys.exit(1)

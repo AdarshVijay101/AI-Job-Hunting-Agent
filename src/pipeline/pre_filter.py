@@ -73,15 +73,16 @@ def apply_prefilter(job: dict, profile: dict, phrases: dict) -> dict:
 
 
 def run_prefilter(
+    user_id: str,
     phrases_path: str = "config/phrase_lists.yaml",
     reprocess: bool = False,
 ) -> dict:
     from src.config_loader import load_config
-    profile = load_config("profile")
+    profile = load_config("profile", user_id)
     phrases = _load_yaml(phrases_path)
     client  = get_supabase_client()
 
-    query = client.table("jobs").select("id, jd")
+    query = client.table("jobs").select("id, jd").eq("user_id", user_id)
     if not reprocess:
         query = query.eq("prefilter_decision", "not_run")
 
@@ -107,12 +108,12 @@ def run_prefilter(
             if decision["final_bucket"]:
                 update["final_bucket"] = decision["final_bucket"]
 
-            client.table("jobs").update(update).eq("id", job["id"]).execute()
+            client.table("jobs").update(update).eq("id", job["id"]).eq("user_id", user_id).execute()
             counts[decision["prefilter_decision"]] += 1
 
         except Exception as e:
             print(f"  ERROR on job {job.get('id')}: {e}")
-            client.table("jobs").update({"prefilter_decision": "error"}).eq("id", job["id"]).execute()
+            client.table("jobs").update({"prefilter_decision": "error"}).eq("id", job["id"]).eq("user_id", user_id).execute()
             counts["error"] += 1
 
     print(f"Pre-filter: {counts['pass']} pass, {counts['ambiguous']} ambiguous, "

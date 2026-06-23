@@ -10,8 +10,8 @@ APIFY_RUN_SYNC_URL = "https://api.apify.com/v2/acts/{actor_id}/run-sync-get-data
 MAX_RUNS = 10
 
 
-def load_config() -> dict:
-    return _load_db_config("apify")
+def load_config(user_id: str) -> dict:
+    return _load_db_config("apify", user_id)
 
 
 _STRIP_PARAMS = frozenset({
@@ -183,16 +183,20 @@ def _fetch_single_run(
     return new_jobs, skipped
 
 
-def fetch_jobs() -> list[dict]:
-    apify_cfg = load_config()
+def fetch_jobs(user_id: str) -> list[dict]:
+    apify_cfg = load_config(user_id)
 
     token = os.getenv("APIFY_TOKEN")
     if not token:
         raise EnvironmentError("APIFY_TOKEN is not set in environment")
 
-    actor_id = apify_cfg.get("actor_id")
+    # actor_id is shared infrastructure — fall back to env var so new users don't need
+    # to configure it individually. Per-user apify config is for search parameters only.
+    actor_id = apify_cfg.get("actor_id") or os.getenv("APIFY_ACTOR_ID")
     if not actor_id:
-        raise RuntimeError("'actor_id' is missing from the apify pipeline_config row")
+        raise RuntimeError(
+            "'actor_id' is not set. Add APIFY_ACTOR_ID to .env or set it in the apify pipeline_config row."
+        )
 
     runs = _resolve_runs(apify_cfg)
     print(f"Fetching jobs across {len(runs)} Apify run(s)…")
