@@ -61,8 +61,11 @@ def main():
     parser.add_argument("--llm-model", type=str, help="Override LLM model name")
     parser.add_argument("--llm-max-tokens", type=int, help="Override max output tokens")
     parser.add_argument("--llm-temperature", type=float, help="Override temperature")
+    parser.add_argument("--user-id", type=str, default=None, help="Supabase Auth UUID — overrides PIPELINE_USER_ID env var")
     args = parser.parse_args()
 
+    if args.user_id:
+        os.environ["PIPELINE_USER_ID"] = args.user_id
     if args.llm_provider:
         os.environ["LLM_PROVIDER"] = args.llm_provider
     if args.llm_model:

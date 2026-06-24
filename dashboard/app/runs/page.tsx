@@ -1,7 +1,8 @@
 export const dynamic = 'force-dynamic'
 
-import { PageHeader } from '@/components/layout/PageHeader'
 import { RunsTable } from '@/components/runs/RunsTable'
+import { RunPipelineButton } from '@/components/runs/RunPipelineButton'
+import { RunsAutoRefresh } from '@/components/runs/RunsAutoRefresh'
 import { getSupabaseClient } from '@/lib/supabase/server'
 import type { AgentRun } from '@/lib/utils/runs'
 
@@ -21,10 +22,14 @@ export default async function RunsPage() {
 
   return (
     <>
-      <PageHeader
-        title="Run History"
-        description="Agent evaluation runs with per-run counts and duration."
-      />
+      <RunsAutoRefresh />
+      <div className="mb-6 flex items-start justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-semibold text-zinc-900 dark:text-zinc-100">Run History</h1>
+          <p className="text-sm text-zinc-500 mt-1">Agent evaluation runs with per-run counts and duration.</p>
+        </div>
+        <RunPipelineButton />
+      </div>
       <RunsTable runs={runs} />
     </>
   )
