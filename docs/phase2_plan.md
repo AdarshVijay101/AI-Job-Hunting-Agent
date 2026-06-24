@@ -533,7 +533,7 @@ Week 3  --- Dashboard fixes first (do before Python work) ---
         Add performance indexes                     ✅ Done [add_performance_indexes.sql — jobs_user_status_idx, jobs_user_stage_bucket_idx, job_evaluations_job_latest_idx, ats_proof_eval_idx; setup/02_indexes.sql updated for fresh DBs]
         --- Compliance ---
         GDPR consent record: add consent_provider + consent_text_version columns ✅ Done [add_consent_audit_columns.sql — ALTER TABLE resume_versions ADD COLUMN consent_provider TEXT, consent_text_version TEXT; setup/01_tables.sql updated for fresh DBs] ★ L4
-        Consent withdrawal mechanism                [profile UI + api/resumes/[id]/activate, 1 day] ★ L5
+        Consent withdrawal mechanism                ✅ Done [api/resumes/[id]/withdraw-consent/route.ts — sets is_active=false, nulls consent fields; ResumeManager.tsx — ShieldOff button + ConfirmModal; only visible when resume is active + has consent_given_at] ★ L5
 
 Week 4  ⚠️  Architecture decision required before building: FastAPI+APScheduler (simpler, no Redis,
         suitable for <50 users) vs Celery+Redis (distributed workers, right for horizontal scale).

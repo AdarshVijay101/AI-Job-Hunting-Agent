@@ -3,6 +3,7 @@ JHA Pipeline Cycle Runner
 """
 
 import argparse
+import logging
 import os
 import sys
 import uuid
@@ -15,6 +16,13 @@ if sys.platform == "win32" and hasattr(sys.stdout, "reconfigure"):
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 load_dotenv()
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s [%(levelname)-5s] %(message)s",
+    datefmt="%Y-%m-%d %H:%M:%S",
+)
+logger = logging.getLogger(__name__)
 
 from src.orchestration.pipeline_orchestrator import run_full_cycle, validate_user_readiness
 from src.config_loader import load_config as _load_db_config
@@ -65,25 +73,24 @@ def main():
         os.environ["LLM_TEMPERATURE"] = str(args.llm_temperature)
 
     user_id = _resolve_user_id()
-    print(f"[uid: {user_id[:8]}…]")
+    logger.info("[uid:%s] cycle starting", user_id[:8])
 
     try:
         validate_user_readiness(user_id)
     except ValueError as e:
-        print(f"\n[!] {e}")
+        logger.error("%s", e)
         sys.exit(1)
 
     config = _load_db_config("pipeline", user_id)
     try:
         orchestrator_result = run_full_cycle(config, user_id, skip_fetch=args.skip_fetch)
     except Exception as e:
-        print(f"\n[!] Uncaught exception: {e}")
+        logger.error("uncaught exception: %s", e)
         sys.exit(1)
 
-    # Check if verification failed
     ver_res = orchestrator_result.get("verification")
     if ver_res and ver_res["status"] == "failed":
-        print("\n[!] Exiting with warning: ATS Match Proof Verification failed.")
+        logger.warning("ATS match proof verification failed — check logs above")
         sys.exit(1)
 
 if __name__ == "__main__":

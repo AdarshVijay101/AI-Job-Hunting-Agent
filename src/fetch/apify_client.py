@@ -1,5 +1,8 @@
+import logging
 import os
 import httpx
+
+logger = logging.getLogger(__name__)
 from urllib.parse import urlparse, urlunparse, urlencode, parse_qs
 from dotenv import load_dotenv
 from src.config_loader import load_config as _load_db_config
@@ -133,6 +136,7 @@ def _fetch_single_run(
     run_input: dict,
     label: str | None,
     seen_links: set[str],
+    user_id: str = "",
 ) -> tuple[list[dict], int]:
     """
     Execute one Apify run and return (new_jobs, skipped_count).
@@ -140,9 +144,10 @@ def _fetch_single_run(
     seen_links is updated in-place.
     """
     url = APIFY_RUN_SYNC_URL.format(actor_id=actor_id)
+    uid = user_id[:8] if user_id else "?"
     tag = f"[{label}]" if label else "[run]"
 
-    print(f"  {tag} Starting Apify run — input: {run_input.get('ats', 'all ATSs')}")
+    logger.info("[%s] %s starting Apify run — input: %s", uid, tag, run_input.get("ats", "all ATSs"))
     response = httpx.post(
         url,
         json=run_input,
@@ -176,9 +181,9 @@ def _fetch_single_run(
         seen_links.add(link)
         new_jobs.append(normalized)
 
-    print(
-        f"  {tag} {len(new_jobs)} new jobs "
-        f"({skipped} skipped — no URL, {cross_run_dupes} cross-run dupes)"
+    logger.info(
+        "[%s] %s %d new jobs (%d skipped — no URL, %d cross-run dupes)",
+        uid, tag, len(new_jobs), skipped, cross_run_dupes,
     )
     return new_jobs, skipped
 
@@ -199,22 +204,19 @@ def fetch_jobs(user_id: str) -> list[dict]:
         )
 
     runs = _resolve_runs(apify_cfg)
-    print(f"Fetching jobs across {len(runs)} Apify run(s)…")
+    logger.info("[%s] fetching across %d Apify run(s)", user_id[:8], len(runs))
 
     all_jobs: list[dict] = []
     seen_links: set[str] = set()
     total_skipped = 0
 
     for label, run_input in runs:
-        jobs, skipped = _fetch_single_run(actor_id, token, run_input, label, seen_links)
+        jobs, skipped = _fetch_single_run(actor_id, token, run_input, label, seen_links, user_id)
         all_jobs.extend(jobs)
         total_skipped += skipped
 
-    print(
-        f"Total: {len(all_jobs)} jobs fetched "
-        f"({total_skipped} skipped — no listing_link)"
-    )
+    logger.info("[%s] total: %d jobs fetched (%d skipped — no listing_link)", user_id[:8], len(all_jobs), total_skipped)
     if not all_jobs:
-        print("WARNING: All runs returned 0 usable items")
+        logger.warning("[%s] all runs returned 0 usable items", user_id[:8])
 
     return all_jobs

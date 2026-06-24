@@ -1,5 +1,8 @@
+import logging
 import yaml
 from src.db import get_supabase_client
+
+logger = logging.getLogger(__name__)
 
 
 def _load_yaml(path: str) -> dict:
@@ -88,11 +91,11 @@ def run_prefilter(
 
     jobs = query.execute().data
     if not jobs:
-        print("Pre-filter: no pending jobs")
+        logger.info("[%s] pre-filter: no pending jobs", user_id[:8])
         return {"pass": 0, "ambiguous": 0, "discard": 0, "error": 0}
 
     if reprocess:
-        print(f"Pre-filter: reprocessing {len(jobs)} jobs")
+        logger.info("[%s] pre-filter: reprocessing %d jobs", user_id[:8], len(jobs))
 
     counts = {"pass": 0, "ambiguous": 0, "discard": 0, "error": 0}
 
@@ -112,10 +115,12 @@ def run_prefilter(
             counts[decision["prefilter_decision"]] += 1
 
         except Exception as e:
-            print(f"  ERROR on job {job.get('id')}: {e}")
+            logger.error("[%s] pre-filter error on job %s: %s", user_id[:8], job.get("id"), e)
             client.table("jobs").update({"prefilter_decision": "error"}).eq("id", job["id"]).eq("user_id", user_id).execute()
             counts["error"] += 1
 
-    print(f"Pre-filter: {counts['pass']} pass, {counts['ambiguous']} ambiguous, "
-          f"{counts['discard']} discard, {counts['error']} error")
+    logger.info(
+        "[%s] pre-filter: %d pass, %d ambiguous, %d discard, %d error",
+        user_id[:8], counts["pass"], counts["ambiguous"], counts["discard"], counts["error"],
+    )
     return counts

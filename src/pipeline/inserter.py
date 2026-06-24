@@ -1,11 +1,14 @@
+import logging
 from src.db import get_supabase_client
+
+logger = logging.getLogger(__name__)
 from src.pipeline.html_stripper import strip_html
 from src.pipeline.location_fallback import resolve_location
 
 
 def insert_jobs(new_jobs: list[dict], user_id: str) -> tuple[int, int]:
     if not new_jobs:
-        print("Inserter: no new jobs to insert")
+        logger.info("[%s] inserter: no new jobs", user_id[:8])
         return 0, 0
 
     client = get_supabase_client()
@@ -29,9 +32,9 @@ def insert_jobs(new_jobs: list[dict], user_id: str) -> tuple[int, int]:
 
     try:
         client.table("jobs").upsert(rows, on_conflict="listing_link,user_id", ignore_duplicates=True).execute()
-        print(f"Inserter: {len(rows)} upserted ({len(rows)} attempted)")
+        logger.info("[%s] inserter: %d upserted", user_id[:8], len(rows))
         return len(rows), 0
     except Exception as e:
         links = [r.get("listing_link", "<no-url>") for r in rows[:5]]
-        print(f"Inserter ERROR ({len(rows)} rows, first 5 links: {links}): {e}")
+        logger.error("[%s] inserter error (%d rows, first 5 links: %s): %s", user_id[:8], len(rows), links, e)
         return 0, len(rows)

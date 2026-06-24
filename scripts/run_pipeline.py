@@ -5,6 +5,7 @@ Usage:
   python scripts/run_pipeline.py --reprocess   # re-run prefilter on all jobs
 """
 
+import logging
 import os
 import sys
 import uuid
@@ -13,6 +14,13 @@ from dotenv import load_dotenv
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 load_dotenv()
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s [%(levelname)-5s] %(message)s",
+    datefmt="%Y-%m-%d %H:%M:%S",
+)
+logger = logging.getLogger(__name__)
 
 from src.db import get_supabase_client
 from src.fetch.apify_client import fetch_jobs
@@ -50,36 +58,32 @@ def _resolve_user_id() -> str:
 
 reprocess = "--reprocess" in sys.argv
 
-print("=== Job Harvest Pipeline ===\n")
+logger.info("=== Job Harvest Pipeline ===")
 
 user_id = _resolve_user_id()
-print(f"[uid: {user_id[:8]}…]\n")
+logger.info("[uid:%s] pipeline starting", user_id[:8])
 
 try:
     validate_user_readiness(user_id)
 except ValueError as e:
-    print(f"[!] {e}")
+    logger.error("%s", e)
     sys.exit(1)
 
-print("[1/4] Fetching from Apify...")
+logger.info("[%s] [1/4] fetching from Apify", user_id[:8])
 jobs = fetch_jobs(user_id)
 
-print("\n[2/4] Deduplicating...")
+logger.info("[%s] [2/4] deduplicating", user_id[:8])
 new_jobs, duplicates = deduplicate(jobs, user_id)
 
-print("\n[3/4] Inserting new jobs...")
+logger.info("[%s] [3/4] inserting new jobs", user_id[:8])
 inserted, errors = insert_jobs(new_jobs, user_id)
 
-print("\n[4/4] Running pre-filter...")
+logger.info("[%s] [4/4] running pre-filter", user_id[:8])
 counts = run_prefilter(user_id, reprocess=reprocess)
 
-print(f"""
-=== Run complete ===
-  Fetched   : {len(jobs)}
-  Duplicates: {len(duplicates)}
-  Inserted  : {inserted}
-  Pass      : {counts['pass']}
-  Ambiguous : {counts['ambiguous']}
-  Discard   : {counts['discard']}
-  Errors    : {errors + counts['error']}
-""")
+logger.info(
+    "[%s] === run complete === fetched=%d duplicates=%d inserted=%d "
+    "pass=%d ambiguous=%d discard=%d errors=%d",
+    user_id[:8], len(jobs), len(duplicates), inserted,
+    counts["pass"], counts["ambiguous"], counts["discard"], errors + counts["error"],
+)

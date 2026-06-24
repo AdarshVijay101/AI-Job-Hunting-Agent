@@ -2,11 +2,14 @@
 JHA Pipeline Orchestrator
 """
 
+import logging
 import os
 import sys
 import json
 import csv
 import re
+
+logger = logging.getLogger(__name__)
 from datetime import datetime, timezone
 from pydantic import ValidationError
 
@@ -362,7 +365,7 @@ def save_valid_evaluation(supabase, job_id, run_id, provider, model_name, resume
                 })
             supabase.table("ats_requirement_matches").insert(proof_rows).execute()
         except Exception as proof_err:
-            print(f"    [⚠] Proof row insert failed (non-fatal): {proof_err}")
+            logger.warning("[%s] proof row insert failed (non-fatal): %s", user_id[:8], proof_err)
 
     return eval_id
 
@@ -404,13 +407,13 @@ async def _evaluate_single_job_async(
                 temperature=temperature,
             )
             elapsed = (datetime.now(timezone.utc) - t0).total_seconds()
-            print(f"  [{job.get('company_name')} | {job.get('job_title')}] LLM done in {elapsed:.1f}s")
+            logger.info("[%s] [%s | %s] LLM done in %.1fs", user_id[:8], job.get("company_name"), job.get("job_title"), elapsed)
 
             try:
                 parsed_json = extract_json_object(raw_response)
             except (json.JSONDecodeError, ValueError) as e:
                 save_failed_evaluation(supabase, job_id, run_id, provider, model_name, raw_response, "invalid_json", str(e), user_id)
-                print(f"  [{job.get('company_name')}] PARSE ERROR: {e}")
+                logger.error("[%s] [%s] parse error: %s", user_id[:8], job.get("company_name"), e)
                 async with stats_lock:
                     stats["parse_failed"] += 1
                     stats["error"] += 1
@@ -420,7 +423,7 @@ async def _evaluate_single_job_async(
                 llm_resp = LLMEvaluationResponse.model_validate(flatten_llm_json(parsed_json))
             except ValidationError as e:
                 save_failed_evaluation(supabase, job_id, run_id, provider, model_name, raw_response, "schema_error", str(e), user_id)
-                print(f"  [{job.get('company_name')}] SCHEMA ERROR: {e}")
+                logger.error("[%s] [%s] schema error: %s", user_id[:8], job.get("company_name"), e)
                 async with stats_lock:
                     stats["schema_failed"] += 1
                     stats["error"] += 1
@@ -431,7 +434,7 @@ async def _evaluate_single_job_async(
             save_valid_evaluation(supabase, job_id, run_id, provider, model_name, resume_id, raw_response, computed, parsed_json, user_id)
 
             bucket_key = computed.final_bucket.lower()
-            print(f"  [{job.get('company_name')} | {job.get('job_title')}] → {computed.final_bucket} (score={computed.computed_ats_score})")
+            logger.info("[%s] [%s | %s] → %s (score=%s)", user_id[:8], job.get("company_name"), job.get("job_title"), computed.final_bucket, computed.computed_ats_score)
             async with stats_lock:
                 stats["evaluated"] += 1
                 if bucket_key in stats:
@@ -443,13 +446,13 @@ async def _evaluate_single_job_async(
             if stop_on_quota_error and is_quota_error(e):
                 if quota_exhausted_flag is not None:
                     quota_exhausted_flag[0] = True
-                print(f"  [{job.get('company_name')}] QUOTA ERROR: {e}")
+                logger.warning("[%s] [%s] quota error: %s", user_id[:8], job.get("company_name"), e)
             else:
                 if raw_response:
                     save_failed_evaluation(supabase, job_id, run_id, provider, model_name, raw_response, "llm_error", str(e), user_id)
                 else:
                     supabase.table("jobs").update({"agent_status": "error"}).eq("id", job_id).eq("user_id", user_id).execute()
-                print(f"  [{job.get('company_name')}] ERROR: {e}")
+                logger.error("[%s] [%s] error: %s", user_id[:8], job.get("company_name"), e)
             async with stats_lock:
                 stats["error"] += 1
 
@@ -547,7 +550,7 @@ def run_evaluation_stage(config: dict, user_id: str) -> tuple[dict, dict]:
     try:
         supabase.table("jobs").update({"agent_status": "in_progress"}).in_("id", job_ids).eq("user_id", user_id).execute()
 
-        print(f"  Evaluating {len(pending_jobs)} jobs (concurrency={concurrency})")
+        logger.info("[%s] evaluating %d jobs (concurrency=%d)", user_id[:8], len(pending_jobs), concurrency)
 
         async def _run_batch():
             lock = asyncio.Lock()
@@ -672,7 +675,7 @@ def validate_user_readiness(user_id: str) -> None:
 
 
 def run_full_cycle(config: dict, user_id: str, skip_fetch: bool = False) -> dict:
-    print("=== Starting JHA Pipeline ===")
+    logger.info("[%s] === starting JHA pipeline ===", user_id[:8])
     if not os.getenv("SUPABASE_URL") or not os.getenv("SUPABASE_SERVICE_ROLE_KEY"):
         raise ValueError("Error: SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY not set in .env.")
 
@@ -682,7 +685,7 @@ def run_full_cycle(config: dict, user_id: str, skip_fetch: bool = False) -> dict
     prefilter_res = {"errors": [], "status": "skipped"}
 
     if skip_fetch:
-        print("\n[1–4] Skipped (--skip-fetch)")
+        logger.info("[%s] [1-4] skipped (--skip-fetch)", user_id[:8])
         fetch_res = _build_stage_result("Fetch", "skipped")
         dedup_res = _build_stage_result("Dedup", "skipped")
         insert_res = _build_stage_result("Insert", "skipped")
@@ -691,46 +694,46 @@ def run_full_cycle(config: dict, user_id: str, skip_fetch: bool = False) -> dict
         results["insert"] = insert_res
         results["prefilter"] = prefilter_res
     else:
-        print("\n[1] Fetching jobs...")
+        logger.info("[%s] [1] fetching jobs", user_id[:8])
         fetch_res, fetched_jobs = run_fetch_stage(config, user_id)
         results["fetch"] = fetch_res
         if fetch_res["status"] == "failed":
-            print(f"Fetch failed: {fetch_res['errors']}")
+            logger.error("[%s] fetch failed: %s", user_id[:8], fetch_res["errors"])
             return results
 
-        print("\n[2] Deduplicating...")
+        logger.info("[%s] [2] deduplicating", user_id[:8])
         dedup_res, new_jobs, duplicates = run_dedup_stage(config, fetched_jobs, user_id)
         results["dedup"] = dedup_res
         if dedup_res["status"] == "failed":
-            print(f"  [!] Dedup failed: {dedup_res['errors']}")
+            logger.error("[%s] dedup failed: %s", user_id[:8], dedup_res["errors"])
             return results
 
-        print("\n[3] Inserting jobs...")
+        logger.info("[%s] [3] inserting jobs", user_id[:8])
         insert_res = run_insert_stage(config, new_jobs, user_id)
         results["insert"] = insert_res
         if insert_res["status"] == "failed":
-            print(f"  [!] Insert failed: {insert_res['errors']}")
+            logger.error("[%s] insert failed: %s", user_id[:8], insert_res["errors"])
             return results
 
-        print("\n[4] Prefiltering...")
+        logger.info("[%s] [4] prefiltering", user_id[:8])
         prefilter_res = run_prefilter_stage(config, user_id)
         results["prefilter"] = prefilter_res
         if prefilter_res["status"] == "failed":
-            print(f"  [!] Prefilter failed: {prefilter_res['errors']}")
+            logger.error("[%s] prefilter failed: %s", user_id[:8], prefilter_res["errors"])
 
-    print("\n[5] Evaluating...")
+    logger.info("[%s] [5] evaluating", user_id[:8])
     eval_res, stats = run_evaluation_stage(config, user_id)
     results["evaluation"] = eval_res
     if eval_res["status"] in ("failed", "warning") and eval_res.get("errors"):
-        print(f"  [!] Evaluation {eval_res['status']}: {eval_res['errors']}")
+        logger.warning("[%s] evaluation %s: %s", user_id[:8], eval_res["status"], eval_res["errors"])
 
-    print("\n[6] Verifying proof...")
+    logger.info("[%s] [6] verifying proof", user_id[:8])
     ver_res = run_verification_stage(config, user_id)
     results["verification"] = ver_res
     if ver_res["status"] == "failed":
-        print(f"  [!] Verification warnings: {ver_res['errors']}")
-        
-    print("\n[7] Exporting CSV...")
+        logger.warning("[%s] verification warnings: %s", user_id[:8], ver_res["errors"])
+
+    logger.info("[%s] [7] exporting CSV", user_id[:8])
     export_config = config.get("exports", {})
     csv_path = None
     if export_config.get("enabled", True):
@@ -768,27 +771,28 @@ def run_full_cycle(config: dict, user_id: str, skip_fetch: bool = False) -> dict
                 for rj in ranked_jobs:
                     row = {k: json.dumps(v) if isinstance(v, (list, dict)) else v for k, v in rj.items()}
                     writer.writerow(row)
-            print(f"  CSV exported to {csv_path}")
+            logger.info("[%s] CSV exported to %s", user_id[:8], csv_path)
             
     counts = prefilter_res.get("errors", [{}])[0] if prefilter_res.get("errors") else {}
     if not isinstance(counts, dict):
         counts = {"pass": 0, "ambiguous": 0, "discard": 0}
 
-    print("\n=== Pipeline Summary ===")
-    print(f"Fetched              : {fetch_res.get('output_count', 0)}")
-    print(f"Duplicates           : {dedup_res.get('input_count', 0) - dedup_res.get('output_count', 0)}")
-    print(f"Inserted             : {insert_res.get('output_count', 0)}")
-    print(f"Prefilter pass       : {counts.get('pass', 0)}")
-    print(f"Prefilter ambiguous  : {counts.get('ambiguous', 0)}")
-    print(f"Prefilter discarded  : {counts.get('discard', 0)}")
-    print(f"Evaluated            : {stats.get('evaluated', 0)}")
-    print(f"Qualified            : {stats.get('qualified', 0)}")
-    print(f"Ambiguous            : {stats.get('ambiguous', 0)}")
-    print(f"Disqualified         : {stats.get('disqualified', 0)}")
-    print(f"Errors               : {stats.get('error', 0)}")
-    print(f"Proof rows inserted  : {stats.get('proof_rows_inserted', 0)}")
-    print(f"Parse failures       : {stats.get('parse_failed', 0)}")
-    print(f"Schema failures      : {stats.get('schema_failed', 0)}")
-    print(f"Provider errors      : {stats.get('error', 0) - stats.get('parse_failed', 0) - stats.get('schema_failed', 0)}")
+    logger.info(
+        "[%s] === pipeline summary === "
+        "fetched=%d duplicates=%d inserted=%d "
+        "pf_pass=%d pf_ambiguous=%d pf_discard=%d "
+        "evaluated=%d qualified=%d ambiguous=%d disqualified=%d "
+        "errors=%d proof_rows=%d parse_fail=%d schema_fail=%d provider_err=%d",
+        user_id[:8],
+        fetch_res.get("output_count", 0),
+        dedup_res.get("input_count", 0) - dedup_res.get("output_count", 0),
+        insert_res.get("output_count", 0),
+        counts.get("pass", 0), counts.get("ambiguous", 0), counts.get("discard", 0),
+        stats.get("evaluated", 0), stats.get("qualified", 0), stats.get("ambiguous", 0),
+        stats.get("disqualified", 0), stats.get("error", 0),
+        stats.get("proof_rows_inserted", 0), stats.get("parse_failed", 0),
+        stats.get("schema_failed", 0),
+        stats.get("error", 0) - stats.get("parse_failed", 0) - stats.get("schema_failed", 0),
+    )
 
     return results

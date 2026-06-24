@@ -1,5 +1,8 @@
+import logging
 from datetime import datetime, timezone
 from src.db import get_supabase_client
+
+logger = logging.getLogger(__name__)
 
 # PostgREST serialises .in_() as a URL query string; 100 keeps it well under the limit.
 _BATCH_SIZE = 100
@@ -36,5 +39,5 @@ def deduplicate(jobs: list[dict], user_id: str) -> tuple[list[dict], list[dict]]
         now = datetime.now(timezone.utc).isoformat()
         client.rpc("increment_seen_batch", {"p_links": dup_links, "p_now": now, "p_user_id": user_id}).execute()
 
-    print(f"Dedup: {len(new_jobs)} new, {len(duplicate_jobs)} duplicates")
+    logger.info("[%s] dedup: %d new, %d duplicates", user_id[:8], len(new_jobs), len(duplicate_jobs))
     return new_jobs, duplicate_jobs
