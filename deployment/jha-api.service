@@ -1,0 +1,14 @@
+[Unit]
+Description=JHA Pipeline API
+After=network.target
+
+[Service]
+User=ubuntu
+WorkingDirectory=/opt/job-hunt-agent
+EnvironmentFile=/opt/job-hunt-agent/.env
+ExecStart=/opt/job-hunt-agent/.venv/bin/uvicorn src.api.server:app --host 127.0.0.1 --port 8001
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

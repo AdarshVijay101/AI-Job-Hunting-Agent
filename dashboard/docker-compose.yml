@@ -11,6 +11,10 @@ services:
     environment:
       - SUPABASE_URL=${SUPABASE_URL}
       - SUPABASE_SERVICE_ROLE_KEY=${SUPABASE_SERVICE_ROLE_KEY}
+    # Allows the container to reach the host's FastAPI service at host.docker.internal:8001.
+    # On Linux (VPS), Docker does not add this mapping automatically — extra_hosts does it.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
 
   # TLS-terminating reverse proxy. Enable with: docker-compose --profile prod up
   # Requires ./nginx/certs/cert.pem and ./nginx/certs/key.pem to be present.
