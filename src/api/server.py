@@ -10,10 +10,12 @@ Start:
 """
 
 import logging
+import math
 import os
 import re
 import subprocess
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Annotated
 
@@ -21,6 +23,8 @@ from dotenv import load_dotenv
 from fastapi import Depends, FastAPI, HTTPException, Security, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel
+
+from src.db import get_platform_config, get_supabase_client
 
 load_dotenv()
 
@@ -32,7 +36,6 @@ logging.basicConfig(
 logger = logging.getLogger(__name__)
 
 PIPELINE_API_SECRET = os.getenv("PIPELINE_API_SECRET", "")
-PIPELINE_MAX_CONCURRENT_RUNS = int(os.getenv("PIPELINE_MAX_CONCURRENT_RUNS", "2"))
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 _UUID_RE = re.compile(
     r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.IGNORECASE
@@ -62,6 +65,28 @@ class RunRequest(BaseModel):
     user_id: str
 
 
+def _check_cooldown(last_started_at: str | None, cooldown_minutes: int | None) -> str | None:
+    """Return an error message if the user is within the cooldown window, else None."""
+    if cooldown_minutes is None or last_started_at is None:
+        return None
+    cooldown_minutes = int(cooldown_minutes)
+    last = datetime.fromisoformat(last_started_at.replace("Z", "+00:00"))
+    elapsed = (datetime.now(timezone.utc) - last).total_seconds() / 60
+    if elapsed < cooldown_minutes:
+        remaining = math.ceil(cooldown_minutes - elapsed)
+        return f"Cooldown active — try again in {remaining} minute{'s' if remaining != 1 else ''}"
+    return None
+
+
+def _check_daily_cap(runs_today: int, cap: int | None) -> str | None:
+    """Return an error message if the user has hit their daily run cap, else None."""
+    if cap is None:
+        return None
+    if runs_today >= int(cap):
+        return f"Daily run limit of {int(cap)} reached — resets at midnight UTC"
+    return None
+
+
 @app.get("/health")
 async def health() -> dict:
     return {"status": "ok"}
@@ -89,11 +114,50 @@ async def trigger_run(req: RunRequest) -> dict:
             "A pipeline run is already in progress for this user",
         )
 
-    if len(_active) >= PIPELINE_MAX_CONCURRENT_RUNS:
-        raise HTTPException(
-            status.HTTP_429_TOO_MANY_REQUESTS,
-            f"Maximum concurrent runs ({PIPELINE_MAX_CONCURRENT_RUNS}) reached — try again shortly",
-        )
+    # Per-user cooldown and daily cap — read fresh from DB each trigger so operator
+    # changes take effect immediately without a service restart.
+    try:
+        cooldown_minutes = get_platform_config("per_user_cooldown_minutes")
+        daily_cap = get_platform_config("daily_cap_per_user")
+
+        if cooldown_minutes is not None or daily_cap is not None:
+            db = get_supabase_client()
+            today_midnight = datetime.now(timezone.utc).replace(
+                hour=0, minute=0, second=0, microsecond=0
+            )
+
+            latest_resp = (
+                db.table("pipeline_runs")
+                .select("started_at")
+                .eq("user_id", user_id)
+                .order("started_at", desc=True)
+                .limit(1)
+                .maybe_single()
+                .execute()
+            )
+            last_started_at = latest_resp.data["started_at"] if latest_resp.data else None
+
+            count_resp = (
+                db.table("pipeline_runs")
+                .select("id", count="exact")
+                .eq("user_id", user_id)
+                .gte("started_at", today_midnight.isoformat())
+                .execute()
+            )
+            runs_today = count_resp.count or 0
+
+            err = _check_cooldown(last_started_at, cooldown_minutes)
+            if err:
+                raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, err)
+
+            err = _check_daily_cap(runs_today, daily_cap)
+            if err:
+                raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, err)
+
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.warning("[%s] run-limit check failed (%s) — allowing run", user_id[:8], exc)
 
     script = str(REPO_ROOT / "scripts" / "run_cycle.py")
     proc = subprocess.Popen(

@@ -40,7 +40,10 @@ export async function POST(): Promise<NextResponse> {
     return NextResponse.json({ error: 'A run is already in progress for your account' }, { status: 409 })
   }
   if (res.status === 429) {
-    return NextResponse.json({ error: 'Server is busy. Two runs are already active. Try again in a few minutes.' }, { status: 429 })
+    return NextResponse.json(
+      { error: (body as { detail?: string }).detail ?? 'Too many requests. Try again later.' },
+      { status: 429 },
+    )
   }
   if (!res.ok) {
     return NextResponse.json(
