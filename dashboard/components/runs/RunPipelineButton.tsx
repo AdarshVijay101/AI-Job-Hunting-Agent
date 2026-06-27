@@ -26,7 +26,7 @@ export function RunPipelineButton() {
       setState('started')
       setTimeout(() => setState('idle'), 4000)
     } catch {
-      setErrorMsg('Request failed — check your connection')
+      setErrorMsg('Request failed. Check your connection.')
       setState('error')
     }
   }

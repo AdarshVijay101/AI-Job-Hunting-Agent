@@ -51,7 +51,7 @@ export default function LoginPage() {
         {sent ? (
           <div className="space-y-4 text-center">
             <p className="text-sm text-zinc-300">
-              Check your inbox — a reset link is on its way to <strong>{email}</strong>.
+              Check your inbox. A reset link is on its way to <strong>{email}</strong>.
             </p>
             <button
               onClick={() => switchMode('login')}

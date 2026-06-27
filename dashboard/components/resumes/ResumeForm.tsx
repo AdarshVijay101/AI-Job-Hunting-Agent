@@ -100,10 +100,10 @@ export function ResumeForm({ resume, onSuccess, onCancel }: Props) {
 
       <div className="rounded border border-gray-200 dark:border-zinc-700 px-3 py-3 space-y-3">
         <p className="text-xs font-medium text-zinc-700 dark:text-zinc-300">Relocation <span className="text-red-500">*</span></p>
-        <p className="text-xs text-zinc-500">Used by the AI as ground truth — prevents incorrect location conflict judgements.</p>
+        <p className="text-xs text-zinc-500">Used by the AI as ground truth (prevents incorrect location conflict judgements).</p>
         <Field label="Preference" required error={errors.relocation_preference}>
           <select className={INPUT_CLS} value={fields.relocation_preference} onChange={e => set('relocation_preference', e.target.value)}>
-            <option value="">— select —</option>
+            <option value="">Select...</option>
             {RELOCATION_OPTIONS.map(o => (
               <option key={o.value} value={o.value}>{o.label}</option>
             ))}
@@ -118,7 +118,7 @@ export function ResumeForm({ resume, onSuccess, onCancel }: Props) {
 
       <div className="rounded border border-gray-200 dark:border-zinc-700 px-3 py-3 space-y-3">
         <p className="text-xs font-medium text-zinc-700 dark:text-zinc-300">Work Authorization <span className="text-red-500">*</span></p>
-        <p className="text-xs text-zinc-500">Used by the AI as ground truth — prevents incorrect sponsorship conflict judgements.</p>
+        <p className="text-xs text-zinc-500">Used by the AI as ground truth (prevents incorrect sponsorship conflict judgements).</p>
         <Field label="Status" required error={errors.auth_status}>
           <select
             className={INPUT_CLS}
@@ -167,7 +167,7 @@ export function ResumeForm({ resume, onSuccess, onCancel }: Props) {
         <textarea
           rows={10}
           className={`${INPUT_CLS} resize-y`}
-          placeholder="Work history, skills, projects — free text…"
+          placeholder="Work history, skills, projects..."
           value={fields.experience}
           onChange={e => set('experience', e.target.value)}
         />

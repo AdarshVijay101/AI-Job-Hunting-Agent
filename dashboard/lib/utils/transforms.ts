@@ -1,5 +1,5 @@
 export function formatScore(score: number | null | undefined): string {
-  if (score == null) return '—'
+  if (score == null) return '-'
   return score.toFixed(1)
 }
 
@@ -7,9 +7,9 @@ export function formatDuration(
   startedAt: string,
   completedAt: string | null | undefined,
 ): string {
-  if (!completedAt) return '—'
+  if (!completedAt) return '-'
   const ms = new Date(completedAt).getTime() - new Date(startedAt).getTime()
-  if (ms < 0) return '—'
+  if (ms < 0) return '-'
   const seconds = Math.floor(ms / 1000)
   if (seconds < 60) return `${seconds}s`
   const minutes = Math.floor(seconds / 60)
@@ -18,7 +18,7 @@ export function formatDuration(
 }
 
 export function formatDate(dateStr: string | null | undefined): string {
-  if (!dateStr) return '—'
+  if (!dateStr) return '-'
   return new Date(dateStr).toLocaleDateString('en-US', {
     month: 'short',
     day: 'numeric',

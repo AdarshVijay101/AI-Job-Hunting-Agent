@@ -103,7 +103,7 @@ function OverviewSection({ overview }: { overview: AnalyticsOverview | null }) {
         <StatCard label="Agent Evaluated" value={overview.evaluated_count} />
         <StatCard label="Qualified"       value={overview.qualified_count} />
         <StatCard label="Ambiguous"       value={overview.ambiguous_count} />
-        <StatCard label="Avg ATS Score"   value={overview.avg_ats_score != null ? formatScore(overview.avg_ats_score) : '—'} />
+        <StatCard label="Avg ATS Score"   value={overview.avg_ats_score != null ? formatScore(overview.avg_ats_score) : '-'} />
       </div>
     </Section>
   )
@@ -251,7 +251,7 @@ function DiscoverySection({ missingSkills, topCompanies, hardGatedCompanies }: {
         <Card className="lg:col-span-2">
           <p className="mb-4 text-xs font-medium text-zinc-500 dark:text-zinc-400">
             Companies Blocked by Hard Gate
-            <span className="ml-1.5 font-normal text-zinc-400 dark:text-zinc-600">(LLM-evaluated — sponsorship, clearance, ITAR)</span>
+            <span className="ml-1.5 font-normal text-zinc-400 dark:text-zinc-600">(LLM-evaluated: sponsorship, clearance, ITAR)</span>
           </p>
           {hardGatedCompanies.length === 0 ? (
             <p className="text-xs text-zinc-500">No hard-gate rejections yet.</p>

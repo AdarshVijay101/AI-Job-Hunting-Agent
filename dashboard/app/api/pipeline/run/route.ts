@@ -29,7 +29,7 @@ export async function POST(): Promise<NextResponse> {
     })
   } catch {
     return NextResponse.json(
-      { error: 'Pipeline API is unreachable — is the server running?' },
+      { error: 'Pipeline API is unreachable. Is the server running?' },
       { status: 503 },
     )
   }
@@ -40,7 +40,7 @@ export async function POST(): Promise<NextResponse> {
     return NextResponse.json({ error: 'A run is already in progress for your account' }, { status: 409 })
   }
   if (res.status === 429) {
-    return NextResponse.json({ error: 'Server is busy — two runs are already active. Try again in a few minutes.' }, { status: 429 })
+    return NextResponse.json({ error: 'Server is busy. Two runs are already active. Try again in a few minutes.' }, { status: 429 })
   }
   if (!res.ok) {
     return NextResponse.json(

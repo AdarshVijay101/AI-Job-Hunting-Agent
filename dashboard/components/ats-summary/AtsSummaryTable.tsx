@@ -241,7 +241,7 @@ export function AtsSummaryTable({
                         : 'hover:bg-gray-50 dark:hover:bg-zinc-800/30'
                     }`}
                   >
-                    <td className="px-4 py-3 text-xs text-zinc-600 dark:text-zinc-300">{row.company_name ?? '—'}</td>
+                    <td className="px-4 py-3 text-xs text-zinc-600 dark:text-zinc-300">{row.company_name ?? '-'}</td>
                     <td className="px-4 py-3 text-xs font-medium max-w-[180px] truncate">
                       {row.listing_link ? (
                         <a
@@ -251,13 +251,13 @@ export function AtsSummaryTable({
                           onClick={e => e.stopPropagation()}
                           className="inline-flex items-center gap-1 text-indigo-600 hover:text-indigo-500 hover:underline dark:text-indigo-400 dark:hover:text-indigo-300 transition-colors"
                         >
-                          {row.job_title ?? '—'} <ExternalLink size={10} />
+                          {row.job_title ?? '-'} <ExternalLink size={10} />
                         </a>
                       ) : (
-                        <span className="text-zinc-900 dark:text-zinc-100">{row.job_title ?? '—'}</span>
+                        <span className="text-zinc-900 dark:text-zinc-100">{row.job_title ?? '-'}</span>
                       )}
                     </td>
-                    <td className="px-4 py-3 text-xs text-zinc-500 dark:text-zinc-400">{row.resume_name ?? '—'}</td>
+                    <td className="px-4 py-3 text-xs text-zinc-500 dark:text-zinc-400">{row.resume_name ?? '-'}</td>
                     <td className="px-4 py-3 text-xs tabular-nums text-zinc-700 dark:text-zinc-200">{formatScore(row.ats_score)}</td>
                     <td className="px-4 py-3"><Badge value={row.decision ?? ''} /></td>
                     <td className="px-4 py-3">
@@ -275,7 +275,7 @@ export function AtsSummaryTable({
                         <span className="text-zinc-400 dark:text-zinc-600">0</span>
                       )}
                     </td>
-                    <td className="px-4 py-3 text-xs font-mono text-zinc-400 dark:text-zinc-500">{row.model_name ?? '—'}</td>
+                    <td className="px-4 py-3 text-xs font-mono text-zinc-400 dark:text-zinc-500">{row.model_name ?? '-'}</td>
                     <td className="px-4 py-3 text-xs text-zinc-500 dark:text-zinc-400">{formatDate(row.evaluated_at)}</td>
                   </tr>
                 ))}

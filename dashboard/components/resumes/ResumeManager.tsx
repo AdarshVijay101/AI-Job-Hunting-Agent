@@ -140,7 +140,7 @@ export function ResumeManager({ initialResumes }: Props) {
       <ConfirmModal
         open={consentTarget !== null}
         title="Confirm AI Evaluation Consent"
-        confirmLabel="I Consent — Activate Profile"
+        confirmLabel="I Consent: Activate Profile"
         onConfirm={handleConsentConfirm}
         onCancel={() => setConsentTarget(null)}
         loading={activating !== null}
@@ -186,7 +186,7 @@ export function ResumeManager({ initialResumes }: Props) {
       <SlidePanel
         open={formOpen}
         onClose={() => setFormOpen(false)}
-        title={editing ? `Edit — ${editing.resume_name ?? 'Profile'}` : 'New Profile'}
+        title={editing ? `Edit: ${editing.resume_name ?? 'Profile'}` : 'New Profile'}
       >
         <ResumeForm
           key={editing?.id ?? 'new'}
@@ -200,7 +200,7 @@ export function ResumeManager({ initialResumes }: Props) {
       <div className="mb-6 flex items-center justify-between">
         <p className="text-xs text-zinc-500">
           {resumes.length} profile{resumes.length !== 1 ? 's' : ''}
-          {resumes.some(r => r.is_active) ? '' : ' — no active profile'}
+          {resumes.some(r => r.is_active) ? '' : ' (no active profile)'}
         </p>
         <button
           onClick={openCreate}
@@ -223,7 +223,7 @@ export function ResumeManager({ initialResumes }: Props) {
       )}
 
       {resumes.length === 0 ? (
-        <EmptyState title="No profiles yet — create one to get started" />
+        <EmptyState title="No profiles yet. Create one to get started." />
       ) : (
         <div className="space-y-3">
           {resumes.map(r => (

@@ -44,7 +44,7 @@ export function DateRangePicker({ label, from, to, onChange }: Props) {
   const hasValue = !!(from || to)
 
   const displayText = hasValue
-    ? [from && fmtDisplay(from), to && fmtDisplay(to)].filter(Boolean).join(' — ')
+    ? [from && fmtDisplay(from), to && fmtDisplay(to)].filter(Boolean).join(' to ')
     : label
 
   function handleSelect(range: DateRange | undefined) {

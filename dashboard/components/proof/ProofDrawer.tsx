@@ -138,7 +138,7 @@ export function ProofDrawer({ evaluationId, notes, onClose }: Props) {
               {meta && (
                 <>
                   <p className="text-xs text-zinc-500 mb-0.5">Resume: <span className="text-zinc-700 dark:text-zinc-300">{meta.resume_name}</span></p>
-                  <p className="text-sm font-medium text-zinc-900 dark:text-zinc-100 truncate">{meta.job_title} — {meta.company_name}</p>
+                  <p className="text-sm font-medium text-zinc-900 dark:text-zinc-100 truncate">{meta.job_title} · {meta.company_name}</p>
                   <div className="mt-1.5 flex items-center gap-2">
                     <span className="text-lg font-semibold tabular-nums text-zinc-900 dark:text-zinc-100">{formatScore(meta.ats_score)}</span>
                     <Badge value={meta.decision} />

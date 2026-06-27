@@ -157,7 +157,7 @@ export function RunsTable({ runs }: Props) {
                   <tr key={run.id} className="border-b border-gray-200/50 dark:border-zinc-800/50 last:border-0 hover:bg-gray-50 dark:hover:bg-zinc-800/30 transition-colors">
                     <td className="px-4 py-3 text-xs text-zinc-700 dark:text-zinc-300 whitespace-nowrap">{formatDate(run.started_at)}</td>
                     <td className="px-4 py-3 text-xs text-zinc-500 dark:text-zinc-400">{run.run_type}</td>
-                    <td className="px-4 py-3 text-xs text-zinc-500 dark:text-zinc-400 font-mono">{run.model_name ?? '—'}</td>
+                    <td className="px-4 py-3 text-xs text-zinc-500 dark:text-zinc-400 font-mono">{run.model_name ?? '-'}</td>
                     <td className="px-4 py-3"><Badge value={run.status} /></td>
                     <td className="px-4 py-3 text-xs tabular-nums text-zinc-500 dark:text-zinc-400">{formatDuration(run.started_at, run.completed_at)}</td>
                     <td className="px-4 py-3">

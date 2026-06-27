@@ -16,7 +16,7 @@ const RULES: RuleConfig[] = [
   {
     rule: 'pending',
     label: 'Pending / Not Ready',
-    description: 'Fetched but never evaluated — agent_status is pending or not_ready.',
+    description: 'Fetched but never evaluated (agent_status: pending or not_ready).',
     defaultDays: 7,
   },
   {
@@ -34,7 +34,7 @@ const RULES: RuleConfig[] = [
   {
     rule: 'error',
     label: 'Error',
-    description: 'Failed during LLM evaluation — schema or API errors.',
+    description: 'Failed during LLM evaluation (schema or API errors).',
     defaultDays: 3,
   },
   {
@@ -186,7 +186,7 @@ export function CleanupPage() {
 
               {/* Preview count */}
               <span className={`text-xs tabular-nums ${count === null ? 'text-zinc-400 dark:text-zinc-600' : count === 0 ? 'text-zinc-400 dark:text-zinc-500' : 'text-zinc-700 dark:text-zinc-300 font-medium'}`}>
-                {loading || count === null ? '—' : plural(count, 'row')}
+                {loading || count === null ? '-' : plural(count, 'row')}
               </span>
 
               {/* Delete / Confirm buttons */}

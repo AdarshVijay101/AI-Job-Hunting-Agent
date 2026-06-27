@@ -1,7 +1,7 @@
 export const RELOCATION_OPTIONS = [
   { value: 'ANYWHERE_US',  label: 'Open to relocate anywhere in the US' },
   { value: 'LIMITED',      label: 'Open to specific locations only' },
-  { value: 'REMOTE_ONLY',  label: 'Remote only — not open to relocation' },
+  { value: 'REMOTE_ONLY',  label: 'Remote only (not open to relocation)' },
   { value: 'NO',           label: 'Not open to relocation' },
 ] as const
 

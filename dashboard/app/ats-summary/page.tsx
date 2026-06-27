@@ -58,7 +58,7 @@ export default async function AtsSummaryPage({ searchParams }: { searchParams: P
     <>
       <PageHeader
         title="ATS Summary"
-        description="Per-evaluation proof counts — matched, missing, and hard gate results."
+        description="Per-evaluation proof counts: matched, missing, and hard gate results."
       />
       <AtsSummaryTable
         rows={rows}

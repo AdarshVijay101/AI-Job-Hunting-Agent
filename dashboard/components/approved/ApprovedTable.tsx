@@ -448,7 +448,7 @@ export function ApprovedTable({
                     onClick={() => setSelected(job)}
                     className="cursor-pointer border-b border-gray-200/50 dark:border-zinc-800/50 last:border-0 hover:bg-gray-50 dark:hover:bg-zinc-800/30 transition-colors"
                   >
-                    <td className="px-4 py-3 text-xs text-zinc-600 dark:text-zinc-300">{job.company_name ?? '—'}</td>
+                    <td className="px-4 py-3 text-xs text-zinc-600 dark:text-zinc-300">{job.company_name ?? '-'}</td>
                     <td className="px-4 py-3 text-xs font-medium max-w-[200px] truncate">
                       {job.listing_link ? (
                         <a
@@ -458,13 +458,13 @@ export function ApprovedTable({
                           onClick={e => e.stopPropagation()}
                           className="text-indigo-600 hover:text-indigo-500 hover:underline dark:text-indigo-400 dark:hover:text-indigo-300 transition-colors"
                         >
-                          {job.job_title ?? '—'}
+                          {job.job_title ?? '-'}
                         </a>
                       ) : (
-                        <span className="text-zinc-900 dark:text-zinc-100">{job.job_title ?? '—'}</span>
+                        <span className="text-zinc-900 dark:text-zinc-100">{job.job_title ?? '-'}</span>
                       )}
                     </td>
-                    <td className="px-4 py-3 text-xs text-zinc-500 dark:text-zinc-400">{job.location ?? '—'}</td>
+                    <td className="px-4 py-3 text-xs text-zinc-500 dark:text-zinc-400">{job.location ?? '-'}</td>
                     <td className="px-4 py-3 text-xs text-zinc-500 dark:text-zinc-400">{job.source}</td>
                     <td className="px-4 py-3 text-xs tabular-nums text-zinc-700 dark:text-zinc-200">{formatScore(job.ats_score)}</td>
                     <td className="px-4 py-3"><Badge value={job.decision} /></td>
@@ -493,7 +493,7 @@ export function ApprovedTable({
       <SlidePanel
         open={!!selected}
         onClose={() => { setSelected(null); setProofEvalId(null) }}
-        title={selected ? `${selected.job_title ?? 'Job'} — ${selected.company_name ?? ''}` : ''}
+        title={selected ? `${selected.job_title ?? 'Job'} · ${selected.company_name ?? ''}` : ''}
       >
         {selected && (
           <>

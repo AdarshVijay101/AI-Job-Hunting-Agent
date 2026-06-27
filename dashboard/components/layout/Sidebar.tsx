@@ -41,7 +41,7 @@ export function Sidebar() {
     setLogoutError(null)
     const res = await fetch('/api/auth/logout', { method: 'POST' })
     if (res.status === 429) {
-      setLogoutError('Too many requests — please wait 15 minutes before signing out again.')
+      setLogoutError('Too many requests. Please wait 15 minutes before signing out again.')
       return
     }
     router.push('/login')
