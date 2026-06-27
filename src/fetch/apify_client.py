@@ -6,6 +6,7 @@ logger = logging.getLogger(__name__)
 from urllib.parse import urlparse, urlunparse, urlencode, parse_qs
 from dotenv import load_dotenv
 from src.config_loader import load_config as _load_db_config
+from src.db import get_platform_config
 
 load_dotenv()
 
@@ -188,6 +189,21 @@ def _fetch_single_run(
     return new_jobs, skipped
 
 
+def _apply_items_ceiling(runs: list[tuple], ceiling, user_id: str = "") -> None:
+    """Clamp each run's 'limit' to the platform ceiling (mutates run_input in-place)."""
+    if ceiling is None:
+        return
+    ceiling = int(ceiling)
+    for label, run_input in runs:
+        configured = run_input.get("limit")
+        if configured is not None and int(configured) > ceiling:
+            logger.warning(
+                "[%s] [%s] limit %d exceeds platform ceiling %d — clamping",
+                user_id[:8], label or "run", configured, ceiling,
+            )
+            run_input["limit"] = ceiling
+
+
 def fetch_jobs(user_id: str) -> list[dict]:
     apify_cfg = load_config(user_id)
 
@@ -205,6 +221,9 @@ def fetch_jobs(user_id: str) -> list[dict]:
 
     runs = _resolve_runs(apify_cfg)
     logger.info("[%s] fetching across %d Apify run(s)", user_id[:8], len(runs))
+
+    ceiling = get_platform_config("apify_max_items_ceiling", default=None)
+    _apply_items_ceiling(runs, ceiling, user_id)
 
     all_jobs: list[dict] = []
     seen_links: set[str] = set()
