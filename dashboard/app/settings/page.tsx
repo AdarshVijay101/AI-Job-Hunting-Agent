@@ -16,11 +16,27 @@ async function fetchConfig(key: string): Promise<{ value: Record<string, unknown
   return data ?? null
 }
 
+async function fetchPlatformConfig(key: string): Promise<number | null> {
+  try {
+    const sb = await getSupabaseClient()
+    const { data, error } = await sb
+      .from('platform_config')
+      .select('value')
+      .eq('key', key)
+      .maybeSingle()
+    if (error) return null
+    return data ? Number(data.value) : null
+  } catch {
+    return null
+  }
+}
+
 export default async function Page() {
-  const [apifyRow, pipelineRow, profileRow] = await Promise.all([
+  const [apifyRow, pipelineRow, profileRow, apifyMaxItemsCeiling] = await Promise.all([
     fetchConfig('apify'),
     fetchConfig('pipeline'),
     fetchConfig('profile'),
+    fetchPlatformConfig('apify_max_items_ceiling'),
   ])
 
   return (
@@ -33,6 +49,7 @@ export default async function Page() {
         pipelineLastSaved={pipelineRow?.updated_at ?? null}
         profile={profileRow?.value ?? {}}
         profileLastSaved={profileRow?.updated_at ?? null}
+        apifyMaxItemsCeiling={apifyMaxItemsCeiling ?? undefined}
       />
     </div>
   )

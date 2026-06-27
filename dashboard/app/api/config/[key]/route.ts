@@ -51,6 +51,38 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ key: s
     body = { ...(existing.value as Record<string, unknown>), ...(body as Record<string, unknown>) }
   }
 
+  // Enforce platform ceiling on apify limits before persisting
+  if (key === 'apify') {
+    const { data: ceilingRow } = await sb
+      .from('platform_config')
+      .select('value')
+      .eq('key', 'apify_max_items_ceiling')
+      .maybeSingle()
+    if (ceilingRow) {
+      const ceiling = Number(ceilingRow.value)
+      const apifyBody = body as Record<string, unknown>
+
+      // Clamp base.limit
+      const base = apifyBody.base as Record<string, unknown> | undefined
+      if (base && typeof base.limit === 'number' && base.limit > ceiling) {
+        apifyBody.base = { ...base, limit: ceiling }
+      }
+
+      // Clamp per-run limit overrides in the runs array
+      if (Array.isArray(apifyBody.runs)) {
+        apifyBody.runs = apifyBody.runs.map((run: unknown) => {
+          if (run && typeof run === 'object' && !Array.isArray(run)) {
+            const r = run as Record<string, unknown>
+            if (typeof r.limit === 'number' && r.limit > ceiling) {
+              return { ...r, limit: ceiling }
+            }
+          }
+          return run
+        })
+      }
+    }
+  }
+
   // Upsert: creates the row if this user has no config yet, updates otherwise.
   // Conflict target matches the (user_id, key) primary key.
   const { error } = await sb

@@ -7,12 +7,13 @@ import { Plus, X, ChevronDown, ChevronUp } from 'lucide-react'
 // ─── Types ──────────────────────────────────────────────────────────────────
 
 interface Props {
-  apify:             Record<string, unknown>
-  apifyLastSaved:    string | null
-  pipeline:          Record<string, unknown>
-  pipelineLastSaved: string | null
-  profile:           Record<string, unknown>
-  profileLastSaved:  string | null
+  apify:                  Record<string, unknown>
+  apifyLastSaved:         string | null
+  pipeline:               Record<string, unknown>
+  pipelineLastSaved:      string | null
+  profile:                Record<string, unknown>
+  profileLastSaved:       string | null
+  apifyMaxItemsCeiling?:  number
 }
 
 // ─── Shared primitives ───────────────────────────────────────────────────────
@@ -20,7 +21,7 @@ interface Props {
 const inputCls = 'h-8 w-full rounded border border-gray-300 bg-white px-2 text-xs text-zinc-700 focus:outline-none focus:ring-1 focus:ring-indigo-500 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200'
 const labelCls = 'block mb-1 text-xs font-medium text-zinc-600 dark:text-zinc-400'
 
-function SectionCard({ title, children, onSave, saving, saved, error, lastSaved, defaultOpen = true }: {
+function SectionCard({ title, children, onSave, saving, saved, error, lastSaved, saveDisabled, defaultOpen = true }: {
   title: string
   children: React.ReactNode
   onSave: () => void
@@ -28,6 +29,7 @@ function SectionCard({ title, children, onSave, saving, saved, error, lastSaved,
   saved: boolean
   error: string | null
   lastSaved: string | null
+  saveDisabled?: boolean
   defaultOpen?: boolean
 }) {
   const [open, setOpen] = useState(defaultOpen)
@@ -44,7 +46,7 @@ function SectionCard({ title, children, onSave, saving, saved, error, lastSaved,
           <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">{title}</h2>
           {isNew
             ? <span className="rounded-full bg-amber-100 dark:bg-amber-900/40 px-2 py-0.5 text-xs text-amber-700 dark:text-amber-400">Not saved yet</span>
-            : <span className="text-xs text-zinc-400 dark:text-zinc-600">Last saved {new Date(lastSaved).toLocaleDateString()}</span>
+            : <span className="text-xs text-zinc-400 dark:text-zinc-600">Last saved {new Date(lastSaved).toLocaleDateString('en-US')}</span>
           }
         </div>
         <div className="flex items-center gap-2" onClick={e => e.stopPropagation()}>
@@ -52,8 +54,8 @@ function SectionCard({ title, children, onSave, saving, saved, error, lastSaved,
           {error && <span className="text-xs text-red-500">{error}</span>}
           <button
             onClick={onSave}
-            disabled={saving}
-            className="h-7 rounded bg-indigo-600 px-3 text-xs font-medium text-white hover:bg-indigo-500 disabled:opacity-50 transition-colors"
+            disabled={saving || saveDisabled}
+            className="h-7 rounded bg-indigo-600 px-3 text-xs font-medium text-white hover:bg-indigo-500 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
           >
             {saving ? 'Saving…' : 'Save'}
           </button>
@@ -153,7 +155,7 @@ const ALL_KNOWN_BASE_FIELDS = new Set([...KNOWN_LIST_FIELDS, ...KNOWN_BOOL_FIELD
 
 // ─── Section: Apify ───────────────────────────────────────────────────────────
 
-function ApifySection({ initial, lastSaved }: { initial: Record<string, unknown>; lastSaved: string | null }) {
+function ApifySection({ initial, lastSaved, maxItemsCeiling }: { initial: Record<string, unknown>; lastSaved: string | null; maxItemsCeiling?: number }) {
   const router = useRouter()
   const base0 = (initial.base ?? {}) as Record<string, unknown>
 
@@ -164,7 +166,11 @@ function ApifySection({ initial, lastSaved }: { initial: Record<string, unknown>
     Object.fromEntries(KNOWN_BOOL_FIELDS.map(f => [f, !!(base0[f])]))
   )
   const [timeRange,       setTimeRange]       = useState(String(base0.timeRange       ?? ''))
-  const [limit,           setLimit]           = useState(String(base0.limit           ?? 200))
+  const [limit,           setLimit]           = useState(String(
+    maxItemsCeiling != null
+      ? Math.min(Number(base0.limit ?? 200), maxItemsCeiling)
+      : Number(base0.limit ?? 200)
+  ))
   const [descriptionType, setDescriptionType] = useState(String(base0.descriptionType ?? 'text'))
 
   // Extra fields = anything in base not in known set
@@ -225,15 +231,17 @@ function ApifySection({ initial, lastSaved }: { initial: Record<string, unknown>
     router.refresh()
   }
 
+  const limitExceedsCeiling = maxItemsCeiling != null && Number(limit) > maxItemsCeiling
+
   return (
-    <SectionCard title="Apify Search" onSave={handleSave} saving={saving} saved={saved} error={error} lastSaved={lastSaved}>
+    <SectionCard title="Apify Search" onSave={handleSave} saving={saving} saved={saved} error={error} lastSaved={lastSaved} saveDisabled={limitExceedsCeiling}>
       <div className="grid grid-cols-3 gap-3">
         <div>
           <label className={labelCls}>
             Time Range
             {datePostedAfterActive && (
               <span className="ml-1.5 text-amber-500 font-normal normal-case">
-                — ignored (datePostedAfter is set)
+                (ignored: datePostedAfter is set)
               </span>
             )}
           </label>
@@ -246,8 +254,26 @@ function ApifySection({ initial, lastSaved }: { initial: Record<string, unknown>
           />
         </div>
         <div>
-          <label className={labelCls}>Limit (per run)</label>
-          <input type="number" value={limit} onChange={e => setLimit(e.target.value)} className={inputCls} />
+          <label className={labelCls}>
+            Limit (per label)
+            {maxItemsCeiling != null && (
+              <span className="ml-1.5 font-normal text-zinc-400 dark:text-zinc-500">
+                (server ceiling: {maxItemsCeiling})
+              </span>
+            )}
+          </label>
+          <input
+            type="number"
+            value={limit}
+            onChange={e => setLimit(e.target.value)}
+            max={maxItemsCeiling}
+            className={`${inputCls} ${limitExceedsCeiling ? 'border-amber-400 dark:border-amber-600' : ''}`}
+          />
+          {limitExceedsCeiling && (
+            <p className="mt-1 text-xs text-amber-600 dark:text-amber-400">
+              Exceeds server ceiling. Reduce to {maxItemsCeiling} or less to save.
+            </p>
+          )}
         </div>
         <div>
           <label className={labelCls}>Description Type</label>
@@ -394,22 +420,22 @@ function ProfileSection({ initial, lastSaved }: { initial: Record<string, unknow
 
 // ─── Root ─────────────────────────────────────────────────────────────────────
 
-export function SettingsPage({ apify, apifyLastSaved, pipeline, pipelineLastSaved, profile, profileLastSaved }: Props) {
+export function SettingsPage({ apify, apifyLastSaved, pipeline, pipelineLastSaved, profile, profileLastSaved, apifyMaxItemsCeiling }: Props) {
   const noneConfigured = apifyLastSaved === null && pipelineLastSaved === null && profileLastSaved === null
 
   return (
     <div className="space-y-6">
       {noneConfigured && (
         <div className="rounded-lg border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/30 px-5 py-4">
-          <p className="text-sm font-medium text-amber-800 dark:text-amber-300">Welcome — your settings haven&apos;t been saved yet</p>
+          <p className="text-sm font-medium text-amber-800 dark:text-amber-300">Welcome! Your settings haven&apos;t been saved yet</p>
           <p className="mt-1 text-xs text-amber-700 dark:text-amber-400">
             The form shows suggested defaults, but nothing is stored for your account.
-            Fill in each section below and hit <strong>Save</strong> before running the pipeline —
+            Fill in each section below and hit <strong>Save</strong> before running the pipeline,
             otherwise runs will fail or use no configuration.
           </p>
         </div>
       )}
-      <ApifySection    initial={apify}    lastSaved={apifyLastSaved} />
+      <ApifySection    initial={apify}    lastSaved={apifyLastSaved} maxItemsCeiling={apifyMaxItemsCeiling} />
       <PipelineSection initial={pipeline} lastSaved={pipelineLastSaved} />
       <ProfileSection  initial={profile}  lastSaved={profileLastSaved} />
     </div>
