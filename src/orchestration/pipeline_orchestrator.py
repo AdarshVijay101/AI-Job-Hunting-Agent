@@ -122,13 +122,13 @@ REQUIREMENT FLAGS (boolean true/false):
 - clearance_required: Does the JD mention any security clearance?
 - explicit_clearance_required: Does the JD require active clearance as a hard requirement?
 - hard_disqualifier: Set true ONLY for: missing active security clearance, US citizenship/ITAR conflicts, work authorization conflicts, missing mandatory license/certification/degree, OR a years-of-experience gap greater than 1 year (e.g. candidate has 3.5 years, JD requires 6+ years → hard gate; candidate has 3.5 years, JD requires 5 years → hard gate; candidate has 3.5 years, JD requires 4 years → NOT a hard gate, score penalty only). Location and onsite requirements are NEVER a hard gate — governed entirely by the RELOCATION RULES below, score penalty only. DO NOT set true for missing preferred skills or missing a single framework/tool if transferable skills exist.
-- sponsorship_conflict: Does the JD require US citizenship, work authorization, or state "no sponsorship" and the resume indicates potential sponsorship need?
+- sponsorship_conflict: Set true ONLY when the JD contains explicit disqualifying language AND the candidate's work authorization conflicts with it. Never infer a company's sponsorship policy from general knowledge. If the JD is silent on sponsorship, you MUST set this false.
 - itar_conflict: Does the JD involve ITAR/export-controlled work requiring US person status?
 
 PROFILE METADATA & RELOCATION RULES:
 The candidate's resume may contain a "Relocation Preference" field in the PROFILE METADATA section. Use it as ground truth. The value will be one of: ANYWHERE_US, LIMITED, REMOTE_ONLY, NO.
 - CRITICAL: Location is NEVER a hard_disqualifier unless the JD explicitly states "local candidates only", "must currently reside in [city/state]", or "no relocation assistance and candidate must be local". An onsite-only requirement by itself is NOT a hard gate.
-- Relocation Preference = ANYWHERE_US: Candidate is open to relocate anywhere in the US. Never flag onsite roles in other states as a conflict or hard gate.
+- Relocation Preference = ANYWHERE_US: Candidate is open to relocate anywhere in the US at their own expense. Never flag onsite roles in other states as a conflict or hard gate. "No relocation assistance" or "relocation not provided" is a company benefits policy — it is NOT a candidate location constraint and must NOT reduce the location score. Only penalize if the JD explicitly requires the candidate to already reside within commuting distance.
 - Relocation Preference = LIMITED: Candidate can relocate only to locations listed in "Relocation Locations". Flag a location conflict only if the job location is not in that list. Not a hard gate — reduce score instead.
 - Relocation Preference = REMOTE_ONLY: Candidate will not relocate. Onsite roles in other cities are a conflict — reduce score, but do NOT set hard_disqualifier unless the JD explicitly excludes remote.
 - Relocation Preference = NO: Candidate will not relocate. Onsite roles outside their current city reduce score but are NOT a hard gate.
@@ -143,6 +143,7 @@ The candidate's resume may contain a "Work Authorization" field in the PROFILE M
 - US Citizen: No restrictions. No work authorization hard gates apply.
 - TN Visa: Authorized to work without H-1B. Similar rules to OPT — "no TN" or "US citizen/PR only" are hard gates.
 - If no Work Authorization field is present: set sponsorship_conflict based on evidence only; do NOT assume a conflict from university or student status alone.
+- CRITICAL — EVIDENCE-ONLY RULE: If the JD contains no sponsorship-related language whatsoever (no "no sponsorship", "US citizens only", "no OPT", "no STEM OPT", "must be authorized to work without sponsorship", "US person required"), you MUST set sponsorship_conflict: false. Do NOT infer that a company won't sponsor because of company size, industry, or general hiring norms. Only set sponsorship_conflict: true when the JD explicitly contains a disqualifying phrase AND that phrase conflicts with the candidate's work authorization status.
 
 SKILL ANALYSIS (arrays of strings):
 - matched_required_skills: Skills from the JD "required" section that the candidate demonstrably has.
