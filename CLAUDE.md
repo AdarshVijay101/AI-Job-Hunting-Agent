@@ -166,7 +166,9 @@ job-hunt-agent/
 │       ├── recreate_views_security_invoker.sql  # Phase 2.2: all 5 views with security_invoker = true + user_id in SELECT
 │       ├── update_rpcs_user_scoped.sql      # Phase 2.2: analytics RPCs → SECURITY INVOKER; increment_seen_batch + p_user_id
 │       ├── add_consent_audit_columns.sql    # Phase 2.2: consent_provider + consent_text_version on resume_versions (GDPR audit trail)
-│       └── add_performance_indexes.sql      # Phase 2.2: multi-tenant query indexes on jobs + job_evaluations + ats_requirement_matches
+│       ├── add_performance_indexes.sql      # Phase 2.2: multi-tenant query indexes on jobs + job_evaluations + ats_requirement_matches
+│       ├── add_platform_config.sql          # operator platform_config table + apify_max_items_ceiling seed + RLS
+│       └── add_platform_run_limits.sql      # platform_config seeds: per_user_cooldown_minutes + daily_cap_per_user
 ├── docs/
 │   └── bhargav_handoff/                 # 12 Team 2 handoff docs (architecture, schema, runbook, etc.)
 ├── dashboard/                           # Next.js dashboard (see dashboard/README.md)
@@ -177,7 +179,7 @@ job-hunt-agent/
 
 **New DB:** run `setup/01_tables.sql` → `02_indexes.sql` → `03_rls.sql` → `04_views.sql` → `05_rpcs.sql` in order.
 
-**Migration order (historical dev DB):** `migrations/schema_preprocessing.sql` → `schema_dedup_helpers.sql` → `schema_openclaw_processing.sql` → `add_ats_requirement_matches.sql` → `add_ats_match_proof_view.sql` → `add_ats_dashboard_summary_view.sql` → `add_work_authorization.sql` → `add_relocation_notes.sql` → `update_pending_jobs_view_priority.sql` → `add_resume_structured_fields.sql` → `add_all_evaluated_jobs_view.sql` → `rename_views.sql` → `add_application_stage.sql` → `update_ranked_jobs_view.sql` → `update_ats_summary_view.sql` → `add_pipeline_config.sql` → `add_analytics_rpcs.sql` → `drop_resume_pii_columns.sql` → `add_is_latest_unique_index.sql` → `add_user_id_columns.sql` → `backfill_user_id.sql` → `fix_unique_constraints.sql` → `update_is_latest_index_multiuser.sql` → `enable_rls_policies.sql` → `recreate_views_security_invoker.sql` → `update_rpcs_user_scoped.sql` → `add_consent_audit_columns.sql` → `add_performance_indexes.sql`
+**Migration order (historical dev DB):** `migrations/schema_preprocessing.sql` → `schema_dedup_helpers.sql` → `schema_openclaw_processing.sql` → `add_ats_requirement_matches.sql` → `add_ats_match_proof_view.sql` → `add_ats_dashboard_summary_view.sql` → `add_work_authorization.sql` → `add_relocation_notes.sql` → `update_pending_jobs_view_priority.sql` → `add_resume_structured_fields.sql` → `add_all_evaluated_jobs_view.sql` → `rename_views.sql` → `add_application_stage.sql` → `update_ranked_jobs_view.sql` → `update_ats_summary_view.sql` → `add_pipeline_config.sql` → `add_analytics_rpcs.sql` → `drop_resume_pii_columns.sql` → `add_is_latest_unique_index.sql` → `add_user_id_columns.sql` → `backfill_user_id.sql` → `fix_unique_constraints.sql` → `update_is_latest_index_multiuser.sql` → `enable_rls_policies.sql` → `recreate_views_security_invoker.sql` → `update_rpcs_user_scoped.sql` → `add_consent_audit_columns.sql` → `add_performance_indexes.sql` → `add_platform_config.sql` → `add_platform_run_limits.sql`
 
 ## Database Schema
 

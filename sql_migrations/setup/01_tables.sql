@@ -160,5 +160,7 @@ CREATE TABLE public.platform_config (
 
 -- Seed initial controls. Adjust values to match your deployment capacity.
 INSERT INTO public.platform_config (key, value) VALUES
-    ('apify_max_items_ceiling', '500'::jsonb)
+    ('apify_max_items_ceiling',    '500'::jsonb),
+    ('per_user_cooldown_minutes',  '120'::jsonb),
+    ('daily_cap_per_user',         '3'::jsonb)
 ON CONFLICT (key) DO NOTHING;
