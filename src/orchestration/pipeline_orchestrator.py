@@ -19,7 +19,7 @@ from src.contracts.job_evaluation_contract import (
     build_computed_evaluation,
 )
 import asyncio
-from src.llm.llm_client import call_llm_raw_async
+from src.llm.llm_client import call_llm_raw_async, build_response_format
 from src.fetch.apify_client import fetch_jobs
 from src.pipeline.deduplicator import deduplicate
 from src.pipeline.inserter import insert_jobs
@@ -127,7 +127,7 @@ REQUIREMENT FLAGS (boolean true/false):
 
 PROFILE METADATA & RELOCATION RULES:
 The candidate's resume may contain a "Relocation Preference" field in the PROFILE METADATA section. Use it as ground truth. The value will be one of: ANYWHERE_US, LIMITED, REMOTE_ONLY, NO.
-- CRITICAL: Location is NEVER a hard_disqualifier unless the JD explicitly states "local candidates only", "must currently reside in [city/state]", or "no relocation assistance and candidate must be local". An onsite-only requirement by itself is NOT a hard gate.
+- CRITICAL: Location is NEVER a hard_disqualifier unless the JD contains an explicit local-residency requirement such as "local candidates only" or "must currently reside in [city/state]". An onsite-only requirement is NOT a hard gate. "No relocation assistance" is a company benefits policy — it is NEVER a hard gate trigger on its own.
 - Relocation Preference = ANYWHERE_US: Candidate is open to relocate anywhere in the US at their own expense. Never flag onsite roles in other states as a conflict or hard gate. "No relocation assistance" or "relocation not provided" is a company benefits policy — it is NOT a candidate location constraint and must NOT reduce the location score. Only penalize if the JD explicitly requires the candidate to already reside within commuting distance.
 - Relocation Preference = LIMITED: Candidate can relocate only to locations listed in "Relocation Locations". Flag a location conflict only if the job location is not in that list. Not a hard gate — reduce score instead.
 - Relocation Preference = REMOTE_ONLY: Candidate will not relocate. Onsite roles in other cities are a conflict — reduce score, but do NOT set hard_disqualifier unless the JD explicitly excludes remote.
@@ -389,6 +389,7 @@ async def _evaluate_single_job_async(
     user_id: str,
     stop_on_quota_error: bool = False,
     quota_exhausted_flag: list = None,
+    response_format: dict | None = None,
 ) -> None:
     job_id = job["id"]
     raw_response = None
@@ -406,6 +407,7 @@ async def _evaluate_single_job_async(
                 model=model_name,
                 max_tokens=max_tokens,
                 temperature=temperature,
+                response_format=response_format,
             )
             elapsed = (datetime.now(timezone.utc) - t0).total_seconds()
             logger.info("[%s] [%s | %s] LLM done in %.1fs", user_id[:8], job.get("company_name"), job.get("job_title"), elapsed)
@@ -548,6 +550,11 @@ def run_evaluation_stage(config: dict, user_id: str) -> tuple[dict, dict]:
     system_prompt = build_system_prompt(active_resume["resume_text"])
     concurrency = llm_config.get("max_concurrent_evaluations", 5)
 
+    # Build structured output format for OpenAI-compatible providers.
+    # Anthropic and Ollama handle output format differently — skip for those.
+    _openai_compatible = {"openai", "openai_compatible", "groq", "deepseek", "qwen", "nvidia"}
+    response_format = build_response_format(LLMEvaluationResponse) if provider in _openai_compatible else None
+
     try:
         supabase.table("jobs").update({"agent_status": "in_progress"}).in_("id", job_ids).eq("user_id", user_id).execute()
 
@@ -573,6 +580,7 @@ def run_evaluation_stage(config: dict, user_id: str) -> tuple[dict, dict]:
                     user_id=user_id,
                     stop_on_quota_error=stop_on_quota_error,
                     quota_exhausted_flag=quota_exhausted_flag,
+                    response_format=response_format,
                 )
                 for job in pending_jobs
             ])
