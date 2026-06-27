@@ -10,7 +10,11 @@ services:
       - "3001:3000"
     environment:
       - SUPABASE_URL=${SUPABASE_URL}
+      - SUPABASE_ANON_KEY=${SUPABASE_ANON_KEY}
       - SUPABASE_SERVICE_ROLE_KEY=${SUPABASE_SERVICE_ROLE_KEY}
+      - PIPELINE_API_URL=${PIPELINE_API_URL:-http://host.docker.internal:8001}
+      - PIPELINE_API_SECRET=${PIPELINE_API_SECRET}
+      - SESSION_COOKIE_SECRET=${SESSION_COOKIE_SECRET}
     # Allows the container to reach the host's FastAPI service at host.docker.internal:8001.
     # On Linux (VPS), Docker does not add this mapping automatically — extra_hosts does it.
     extra_hosts:

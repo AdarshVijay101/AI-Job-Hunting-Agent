@@ -1,9 +1,8 @@
 'use client'
 
 import { useState } from 'react'
-import { useRouter } from 'next/navigation'
 import { z } from 'zod'
-import { getSupabaseBrowserClient } from '@/lib/supabase/client'
+import { updatePassword } from './actions'
 
 const PasswordSchema = z.object({
   password: z.string().min(8, 'Password must be at least 8 characters').max(128),
@@ -11,11 +10,10 @@ const PasswordSchema = z.object({
 }).refine(d => d.password === d.confirm, { message: 'Passwords do not match', path: ['confirm'] })
 
 export default function ResetPasswordPage() {
-  const router = useRouter()
   const [password, setPassword] = useState('')
-  const [confirm, setConfirm] = useState('')
-  const [error, setError] = useState<string | null>(null)
-  const [loading, setLoading] = useState(false)
+  const [confirm, setConfirm]   = useState('')
+  const [error, setError]       = useState<string | null>(null)
+  const [loading, setLoading]   = useState(false)
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
@@ -28,22 +26,10 @@ export default function ResetPasswordPage() {
     }
 
     setLoading(true)
-    try {
-      const supabase = getSupabaseBrowserClient()
-      const { error: updateError } = await supabase.auth.updateUser({
-        password: parsed.data.password,
-      })
-
-      if (updateError) {
-        setError('Failed to update password. Please try again.')
-        return
-      }
-
-      router.push('/approved')
-      router.refresh()
-    } finally {
-      setLoading(false)
-    }
+    const result = await updatePassword(parsed.data.password)
+    // updatePassword() redirects on success — only reaches here on error
+    if (result?.error) setError(result.error)
+    setLoading(false)
   }
 
   return (

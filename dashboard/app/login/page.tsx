@@ -1,69 +1,35 @@
 'use client'
 
 import { useState } from 'react'
-import { z } from 'zod'
-import { getSupabaseBrowserClient } from '@/lib/supabase/client'
-
-const LoginSchema = z.object({
-  email: z.string().email(),
-  password: z.string().min(1),
-})
+import { login, requestReset } from './actions'
 
 type Mode = 'login' | 'forgot'
 
 export default function LoginPage() {
-  const [mode, setMode]       = useState<Mode>('login')
-  const [email, setEmail]     = useState('')
+  const [mode, setMode]         = useState<Mode>('login')
+  const [email, setEmail]       = useState('')
   const [password, setPassword] = useState('')
-  const [error, setError]     = useState<string | null>(null)
-  const [sent, setSent]       = useState(false)
-  const [loading, setLoading] = useState(false)
+  const [error, setError]       = useState<string | null>(null)
+  const [sent, setSent]         = useState(false)
+  const [loading, setLoading]   = useState(false)
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
     setError(null)
+    setLoading(true)
 
     if (mode === 'forgot') {
-      const parsed = z.string().email().safeParse(email)
-      if (!parsed.success) { setError('Enter a valid email address'); return }
-      setLoading(true)
-      try {
-        const supabase = getSupabaseBrowserClient()
-        const { error: authError } = await supabase.auth.resetPasswordForEmail(parsed.data, {
-          redirectTo: `${window.location.origin}/api/auth/callback?next=/auth/reset-password`,
-        })
-        if (authError) { setError('Could not send reset email. Try again.'); return }
-        setSent(true)
-      } catch {
-        setError('Something went wrong. Please try again.')
-      } finally {
-        setLoading(false)
-      }
+      const result = await requestReset(email)
+      if (result.error) setError(result.error)
+      else setSent(true)
+      setLoading(false)
       return
     }
 
-    const parsed = LoginSchema.safeParse({ email, password })
-    if (!parsed.success) { setError('Invalid credentials'); return }
-
-    setLoading(true)
-    try {
-      const supabase = getSupabaseBrowserClient()
-      const { error: authError } = await supabase.auth.signInWithPassword({
-        email: parsed.data.email,
-        password: parsed.data.password,
-      })
-      if (authError) {
-        console.error('[login] signInWithPassword error:', authError)
-        setError('Invalid credentials')
-        return
-      }
-      window.location.href = '/approved'
-    } catch (err) {
-      console.error('[login] unexpected error:', err)
-      setError('Something went wrong. Please try again.')
-    } finally {
-      setLoading(false)
-    }
+    const result = await login(email, password)
+    // login() redirects on success — only reaches here on error
+    if (result?.error) setError(result.error)
+    setLoading(false)
   }
 
   function switchMode(next: Mode) {

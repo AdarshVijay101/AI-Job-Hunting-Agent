@@ -311,6 +311,85 @@ Optionally: add a CSV export retention policy that auto-deletes `outputs/opencla
 
 ---
 
+## Apify Cost Controls
+
+Controls for shared Apify quota. Ranked by implementation priority.
+
+---
+
+### 20. MaxItems Ceiling
+
+**What:** Hard-cap the number of jobs Apify fetches per run at the server level. Users can configure `maxItems` in Settings (e.g. up to 500), but `config_loader.py` silently clamps any value above the ceiling before passing it to the Apify actor. Users cannot exceed the cap regardless of what they set.
+
+**Impact:** High — prevents any single user from burning the shared Apify quota in one run.
+
+**Effort:** Low — one line in `config_loader.py`. The ceiling value (`APIFY_MAX_ITEMS_CEILING`) is an env var on the server.
+
+**Where it lives:** `src/config_loader.py` (clamp on read) + `.env` / `docker-compose.yml` (ceiling value).
+
+---
+
+### 21. Per-User Run Cooldown
+
+**What:** Before spawning a pipeline subprocess, FastAPI queries `pipeline_runs` for the user's most recent `started_at`. If `now − last_run < cooldown` (e.g. 6 hours), return 429 with a message specifying the exact time the next run is available ("Next run available at 14:32"). Dashboard surfaces this time so users can plan around it.
+
+**Impact:** High — prevents rapid retries and burst usage that drain quota within minutes.
+
+**Effort:** Low — one DB query + timestamp comparison in `src/api/server.py` before the concurrent-runs guard.
+
+**Where it lives:** `src/api/server.py` + dashboard `RunButton` error handling.
+
+---
+
+### 22. Daily Run Cap
+
+**What:** Count rows in `pipeline_runs` where `started_at > now − 24h` for the requesting user. If count ≥ cap (e.g. 2), return 429. Cooldown (#21) prevents rapid retries; the daily cap is the hard ceiling even if the cooldown resets between attempts.
+
+**Impact:** Medium — backstop for users who hit the cooldown, wait, and try again repeatedly.
+
+**Effort:** Low — one additional aggregation query in the same server.py guard block.
+
+**Where it lives:** `src/api/server.py` (same guard block as #21).
+
+**Note:** Both #21 and #22 should be deployed together — cooldown handles the spacing, daily cap handles the absolute ceiling.
+
+---
+
+### 23. Per-User Apify Tokens
+
+**What:** Add an optional `apify_token` field to the `apify` row in `pipeline_config` (Settings UI → Apify section). When present, `apify_client.py` uses the user's own token instead of the server's shared `APIFY_TOKEN`. Users who provide their own key bypass the shared quota entirely.
+
+**Impact:** High for power users — completely eliminates their load on the shared quota; they pay their own Apify bill.
+
+**Effort:** Medium — Settings UI field + `apify_client.py` to prefer user token over env-var fallback + docs update.
+
+**Where it lives:** `dashboard/app/settings/` (new field) + `src/fetch/apify_client.py` (token priority).
+
+---
+
+### 24. Global Shared Fetch (Future — 50+ Users)
+
+**What:** A single Apify run per search-term cluster, shared across users with overlapping search parameters. Results land in a staging table; each user's pipeline reads from the shared pool rather than triggering their own Apify run. Saves ~70–80% of Apify cost when searches overlap significantly.
+
+**Impact:** Very High at scale — but only worthwhile when the overlap is measurable (needs analytics on user search terms first).
+
+**Effort:** High — new architecture: shared fetch scheduler, staging table, per-user result routing, staleness handling.
+
+**When to revisit:** When the user base exceeds 50 and search-term analytics show >50% overlap. For 10 users, per-user controls (#20–23) are sufficient and far simpler.
+
+**Tradeoffs:**
+- Staleness — shared pool is only as fresh as the last global fetch; fast-changing listings may be missed
+- Search divergence — "ML Engineer NYC" ≠ "Backend Austin"; coarse clustering loses precision
+- Complexity — you become a job aggregator, not just a pipeline tool
+
+---
+
+### Search Quality Signal (Product Feature)
+
+After a few weeks of data, surface the `pass-through rate` in the Analytics page: what percentage of fetched jobs survive pre-filter and reach QUALIFIED. If it's low (e.g. 5%), the user's search terms are too broad. Prompting users to tighten their searches reduces Apify cost indirectly without any quota enforcement.
+
+---
+
 ## Summary Table
 
 | # | Improvement | Impact | Effort | Type | Status |
@@ -334,3 +413,8 @@ Optionally: add a CSV export retention policy that auto-deletes `outputs/opencla
 | 17 | HTTPS / TLS enforcement | Critical | Low (infra) | Product / Security | ✅ Done |
 | 18 | Multi-resume / multi-profile support | High | High | Product | 🔄 In Progress |
 | 19 | Job search configuration UI | Medium | Medium | Product / UX | ✅ Done |
+| 20 | MaxItems ceiling (env-var cap, clamp in config_loader) | High | Low | Cost / Apify | Pending |
+| 21 | Per-user run cooldown (e.g. 6h between runs) | High | Low | Cost / Apify | Pending |
+| 22 | Daily run cap (e.g. 2 runs/day per user) | Medium | Low | Cost / Apify | Pending |
+| 23 | Per-user Apify tokens (opt-in, bypasses shared quota) | High | Medium | Cost / Apify | Pending |
+| 24 | Global shared fetch pool | Very High | High | Cost / Apify | Deferred (50+ users) |
