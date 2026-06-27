@@ -35,3 +35,10 @@ CREATE POLICY pipeline_runs_owner ON public.pipeline_runs
 CREATE POLICY pipeline_config_owner ON public.pipeline_config
     USING (auth.uid() = user_id)
     WITH CHECK (auth.uid() = user_id);
+
+-- platform_config: operator-level table, no user_id column.
+-- Service role (Python backend) can write; authenticated users can only read.
+ALTER TABLE public.platform_config ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY platform_config_authenticated_read ON public.platform_config
+    FOR SELECT TO authenticated USING (true);

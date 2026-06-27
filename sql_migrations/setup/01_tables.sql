@@ -147,3 +147,18 @@ CREATE TABLE public.pipeline_config (
     updated_at timestamptz NOT NULL DEFAULT now(),
     PRIMARY KEY (user_id, key)
 );
+
+-- ─── platform_config ─────────────────────────────────────────────────────────
+-- Operator-level controls (no user_id). Updated via Supabase SQL editor —
+-- no service restart needed. Authenticated users can read (for UI hints).
+
+CREATE TABLE public.platform_config (
+    key        text        PRIMARY KEY,
+    value      jsonb       NOT NULL,
+    updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+-- Seed initial controls. Adjust values to match your deployment capacity.
+INSERT INTO public.platform_config (key, value) VALUES
+    ('apify_max_items_ceiling', '500'::jsonb)
+ON CONFLICT (key) DO NOTHING;
