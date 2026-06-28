@@ -13,7 +13,9 @@ interface Props {
   pipelineLastSaved:      string | null
   profile:                Record<string, unknown>
   profileLastSaved:       string | null
-  apifyMaxItemsCeiling?:  number
+  apifyMaxItemsCeiling?:       number
+  maxEvaluationsCeiling?:      number
+  maxConcurrentCeiling?:       number
 }
 
 // ─── Shared primitives ───────────────────────────────────────────────────────
@@ -302,18 +304,35 @@ function ApifySection({ initial, lastSaved, maxItemsCeiling }: { initial: Record
 
 // ─── Section: Pipeline ────────────────────────────────────────────────────────
 
-function PipelineSection({ initial, lastSaved }: { initial: Record<string, unknown>; lastSaved: string | null }) {
+function PipelineSection({ initial, lastSaved, maxEvaluationsCeiling, maxConcurrentCeiling }: {
+  initial: Record<string, unknown>
+  lastSaved: string | null
+  maxEvaluationsCeiling?: number
+  maxConcurrentCeiling?: number
+}) {
   const router = useRouter()
   const llm0     = (initial.llm     ?? {}) as Record<string, unknown>
   const exports0 = (initial.exports ?? {}) as Record<string, unknown>
 
   const [provider,         setProvider]         = useState(String(llm0.provider ?? ''))
   const [model,            setModel]            = useState(String(llm0.model ?? ''))
-  const [maxJobs,          setMaxJobs]          = useState(String(llm0.max_jobs_per_run ?? 100))
-  const [maxConcurrent,    setMaxConcurrent]    = useState(String(llm0.max_concurrent_evaluations ?? 20))
+  const [maxJobs,          setMaxJobs]          = useState(String(
+    maxEvaluationsCeiling != null
+      ? Math.min(Number(llm0.max_jobs_per_run ?? 100), maxEvaluationsCeiling)
+      : Number(llm0.max_jobs_per_run ?? 100)
+  ))
+  const [maxConcurrent,    setMaxConcurrent]    = useState(String(
+    maxConcurrentCeiling != null
+      ? Math.min(Number(llm0.max_concurrent_evaluations ?? 20), maxConcurrentCeiling)
+      : Number(llm0.max_concurrent_evaluations ?? 20)
+  ))
   const [stopOnQuota,      setStopOnQuota]      = useState(!!(llm0.stop_on_quota_error))
   const [exportsEnabled,   setExportsEnabled]   = useState(!!(exports0.enabled))
   const [outputDir,        setOutputDir]        = useState(String(exports0.output_dir ?? ''))
+
+  const jobsExceedsCeiling       = maxEvaluationsCeiling != null && Number(maxJobs) > maxEvaluationsCeiling
+  const concurrentExceedsCeiling = maxConcurrentCeiling  != null && Number(maxConcurrent) > maxConcurrentCeiling
+  const saveDisabled = jobsExceedsCeiling || concurrentExceedsCeiling
 
   const [saving, setSaving] = useState(false)
   const [saved,  setSaved]  = useState(false)
@@ -336,15 +355,45 @@ function PipelineSection({ initial, lastSaved }: { initial: Record<string, unkno
   }
 
   return (
-    <SectionCard title="Pipeline Settings" onSave={handleSave} saving={saving} saved={saved} error={error} lastSaved={lastSaved}>
+    <SectionCard title="Pipeline Settings" onSave={handleSave} saving={saving} saved={saved} error={error} lastSaved={lastSaved} saveDisabled={saveDisabled}>
       <div className="grid grid-cols-2 gap-3">
         <div>
-          <label className={labelCls}>Max jobs per run</label>
-          <input type="number" value={maxJobs} onChange={e => setMaxJobs(e.target.value)} className={inputCls} />
+          <label className={labelCls}>
+            Max jobs per run
+            {maxEvaluationsCeiling != null && (
+              <span className="ml-1 font-normal text-zinc-400">(server ceiling: {maxEvaluationsCeiling})</span>
+            )}
+          </label>
+          <input
+            type="number"
+            value={maxJobs}
+            onChange={e => setMaxJobs(e.target.value)}
+            className={`${inputCls} ${jobsExceedsCeiling ? 'border-amber-400 dark:border-amber-500' : ''}`}
+          />
+          {jobsExceedsCeiling && (
+            <p className="mt-1 text-xs text-amber-600 dark:text-amber-400">
+              Exceeds server ceiling. Reduce to {maxEvaluationsCeiling} or less to save.
+            </p>
+          )}
         </div>
         <div>
-          <label className={labelCls}>Max concurrent evaluations</label>
-          <input type="number" value={maxConcurrent} onChange={e => setMaxConcurrent(e.target.value)} className={inputCls} />
+          <label className={labelCls}>
+            Max concurrent evaluations
+            {maxConcurrentCeiling != null && (
+              <span className="ml-1 font-normal text-zinc-400">(server ceiling: {maxConcurrentCeiling})</span>
+            )}
+          </label>
+          <input
+            type="number"
+            value={maxConcurrent}
+            onChange={e => setMaxConcurrent(e.target.value)}
+            className={`${inputCls} ${concurrentExceedsCeiling ? 'border-amber-400 dark:border-amber-500' : ''}`}
+          />
+          {concurrentExceedsCeiling && (
+            <p className="mt-1 text-xs text-amber-600 dark:text-amber-400">
+              Exceeds server ceiling. Reduce to {maxConcurrentCeiling} or less to save.
+            </p>
+          )}
         </div>
       </div>
 
@@ -420,7 +469,7 @@ function ProfileSection({ initial, lastSaved }: { initial: Record<string, unknow
 
 // ─── Root ─────────────────────────────────────────────────────────────────────
 
-export function SettingsPage({ apify, apifyLastSaved, pipeline, pipelineLastSaved, profile, profileLastSaved, apifyMaxItemsCeiling }: Props) {
+export function SettingsPage({ apify, apifyLastSaved, pipeline, pipelineLastSaved, profile, profileLastSaved, apifyMaxItemsCeiling, maxEvaluationsCeiling, maxConcurrentCeiling }: Props) {
   const noneConfigured = apifyLastSaved === null && pipelineLastSaved === null && profileLastSaved === null
 
   return (
@@ -436,7 +485,7 @@ export function SettingsPage({ apify, apifyLastSaved, pipeline, pipelineLastSave
         </div>
       )}
       <ApifySection    initial={apify}    lastSaved={apifyLastSaved} maxItemsCeiling={apifyMaxItemsCeiling} />
-      <PipelineSection initial={pipeline} lastSaved={pipelineLastSaved} />
+      <PipelineSection initial={pipeline} lastSaved={pipelineLastSaved} maxEvaluationsCeiling={maxEvaluationsCeiling} maxConcurrentCeiling={maxConcurrentCeiling} />
       <ProfileSection  initial={profile}  lastSaved={profileLastSaved} />
     </div>
   )

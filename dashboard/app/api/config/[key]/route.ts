@@ -83,6 +83,29 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ key: s
     }
   }
 
+  // Enforce platform ceilings on pipeline evaluation limits before persisting
+  if (key === 'pipeline') {
+    const [evalRow, concurrencyRow] = await Promise.all([
+      sb.from('platform_config').select('value').eq('key', 'max_evaluations_ceiling').maybeSingle().then(r => r.data),
+      sb.from('platform_config').select('value').eq('key', 'max_concurrent_evaluations_ceiling').maybeSingle().then(r => r.data),
+    ])
+    const pipelineBody = body as Record<string, unknown>
+    const llm = { ...((pipelineBody.llm ?? {}) as Record<string, unknown>) }
+    if (evalRow) {
+      const ceiling = Number(evalRow.value)
+      if (typeof llm.max_jobs_per_run === 'number' && llm.max_jobs_per_run > ceiling) {
+        llm.max_jobs_per_run = ceiling
+      }
+    }
+    if (concurrencyRow) {
+      const ceiling = Number(concurrencyRow.value)
+      if (typeof llm.max_concurrent_evaluations === 'number' && llm.max_concurrent_evaluations > ceiling) {
+        llm.max_concurrent_evaluations = ceiling
+      }
+    }
+    pipelineBody.llm = llm
+  }
+
   // Upsert: creates the row if this user has no config yet, updates otherwise.
   // Conflict target matches the (user_id, key) primary key.
   const { error } = await sb

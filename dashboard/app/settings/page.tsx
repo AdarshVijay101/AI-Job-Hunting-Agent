@@ -32,11 +32,13 @@ async function fetchPlatformConfig(key: string): Promise<number | null> {
 }
 
 export default async function Page() {
-  const [apifyRow, pipelineRow, profileRow, apifyMaxItemsCeiling] = await Promise.all([
+  const [apifyRow, pipelineRow, profileRow, apifyMaxItemsCeiling, maxEvaluationsCeiling, maxConcurrentCeiling] = await Promise.all([
     fetchConfig('apify'),
     fetchConfig('pipeline'),
     fetchConfig('profile'),
     fetchPlatformConfig('apify_max_items_ceiling'),
+    fetchPlatformConfig('max_evaluations_ceiling'),
+    fetchPlatformConfig('max_concurrent_evaluations_ceiling'),
   ])
 
   return (
@@ -50,6 +52,8 @@ export default async function Page() {
         profile={profileRow?.value ?? {}}
         profileLastSaved={profileRow?.updated_at ?? null}
         apifyMaxItemsCeiling={apifyMaxItemsCeiling ?? undefined}
+        maxEvaluationsCeiling={maxEvaluationsCeiling ?? undefined}
+        maxConcurrentCeiling={maxConcurrentCeiling ?? undefined}
       />
     </div>
   )
