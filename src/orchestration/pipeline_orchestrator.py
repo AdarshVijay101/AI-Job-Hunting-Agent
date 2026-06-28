@@ -13,7 +13,7 @@ logger = logging.getLogger(__name__)
 from datetime import datetime, timezone
 from pydantic import ValidationError
 
-from src.db import get_supabase_client
+from src.db import get_supabase_client, get_platform_config
 from src.contracts.job_evaluation_contract import (
     LLMEvaluationResponse,
     build_computed_evaluation,
@@ -499,6 +499,29 @@ def run_prefilter_stage(config: dict, user_id: str) -> dict:
         return _build_stage_result("Prefilter", "failed", 0, 0, 1, started_at, [str(e)])
 
 
+def _apply_evaluation_ceilings(
+    max_jobs: int,
+    max_concurrent: int,
+    eval_ceiling: int | None,
+    concurrency_ceiling: int | None,
+    user_id: str = "",
+) -> tuple[int, int]:
+    """Clamp max_jobs and max_concurrent to platform ceilings. Returns (clamped_max_jobs, clamped_max_concurrent)."""
+    clamped_jobs = max_jobs
+    clamped_concurrent = max_concurrent
+    if eval_ceiling is not None:
+        eval_ceiling = int(eval_ceiling)
+        if max_jobs > eval_ceiling:
+            logger.warning("[%s] max_jobs_per_run %d exceeds ceiling %d — clamping", user_id[:8], max_jobs, eval_ceiling)
+            clamped_jobs = eval_ceiling
+    if concurrency_ceiling is not None:
+        concurrency_ceiling = int(concurrency_ceiling)
+        if max_concurrent > concurrency_ceiling:
+            logger.warning("[%s] max_concurrent_evaluations %d exceeds ceiling %d — clamping", user_id[:8], max_concurrent, concurrency_ceiling)
+            clamped_concurrent = concurrency_ceiling
+    return clamped_jobs, clamped_concurrent
+
+
 def run_evaluation_stage(config: dict, user_id: str) -> tuple[dict, dict]:
     started_at = datetime.now(timezone.utc).isoformat()
     supabase = get_supabase_client()
@@ -512,7 +535,14 @@ def run_evaluation_stage(config: dict, user_id: str) -> tuple[dict, dict]:
     active_resume = resume_resp.data[0]
 
     llm_config = config.get("llm", {})
-    max_jobs = llm_config.get("max_jobs_per_run", 5)
+    max_jobs    = llm_config.get("max_jobs_per_run", 5)
+    concurrency = llm_config.get("max_concurrent_evaluations", 5)
+    max_jobs, concurrency = _apply_evaluation_ceilings(
+        max_jobs, concurrency,
+        get_platform_config("max_evaluations_ceiling"),
+        get_platform_config("max_concurrent_evaluations_ceiling"),
+        user_id,
+    )
 
     provider = os.getenv("LLM_PROVIDER", llm_config.get("provider", "openai")).lower()
     model_name = os.getenv("LLM_MODEL", llm_config.get("model", "gpt-4o"))
@@ -548,7 +578,6 @@ def run_evaluation_stage(config: dict, user_id: str) -> tuple[dict, dict]:
     job_ids = [j["id"] for j in pending_jobs]
     quota_exhausted_flag = [False]
     system_prompt = build_system_prompt(active_resume["resume_text"])
-    concurrency = llm_config.get("max_concurrent_evaluations", 5)
 
     # Build structured output format for OpenAI-compatible providers.
     # Anthropic and Ollama handle output format differently — skip for those.
