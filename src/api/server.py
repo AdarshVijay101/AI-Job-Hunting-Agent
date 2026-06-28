@@ -148,11 +148,11 @@ async def trigger_run(req: RunRequest) -> dict:
             )
             runs_today = count_resp.count or 0
 
-            err = _check_cooldown(last_started_at, cooldown_minutes)
+            err = _check_daily_cap(runs_today, daily_cap)
             if err:
                 raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, err)
 
-            err = _check_daily_cap(runs_today, daily_cap)
+            err = _check_cooldown(last_started_at, cooldown_minutes)
             if err:
                 raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, err)
 
