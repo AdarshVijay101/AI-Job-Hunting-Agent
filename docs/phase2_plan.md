@@ -529,23 +529,31 @@ Week 3  --- Dashboard fixes first (do before Python work) ---
         Scope v_pending_jobs + resume queries       ✅ Done [pipeline_orchestrator.py — .eq("user_id") on v_pending_jobs and resume_versions; stale in_progress reset at eval stage start]
         Fix pipeline_config loading                 ✅ Done [config_loader.py — load_config(key, user_id) adds .eq("user_id", user_id)]
         Fix is_active deactivation in activate route ✅ Done (Week 2) [activate route already scoped: .eq("user_id", user.id)]
-        Replace print() with logging module + thread user_id into all log output [all pipeline files, 1 day] ★ L6 L7
+        Replace print() with logging module + thread user_id into all log output ✅ Done [all pipeline files — logging.getLogger(__name__) throughout; [user_id[:8]] prefix on all stage log lines] ★ L6 L7
         Add performance indexes                     ✅ Done [add_performance_indexes.sql — jobs_user_status_idx, jobs_user_stage_bucket_idx, job_evaluations_job_latest_idx, ats_proof_eval_idx; setup/02_indexes.sql updated for fresh DBs]
         --- Compliance ---
         GDPR consent record: add consent_provider + consent_text_version columns ✅ Done [add_consent_audit_columns.sql — ALTER TABLE resume_versions ADD COLUMN consent_provider TEXT, consent_text_version TEXT; setup/01_tables.sql updated for fresh DBs] ★ L4
         Consent withdrawal mechanism                ✅ Done [api/resumes/[id]/withdraw-consent/route.ts — sets is_active=false, nulls consent fields; ResumeManager.tsx — ShieldOff button + ConfirmModal; only visible when resume is active + has consent_given_at] ★ L5
 
-Week 4  ⚠️  Architecture decision required before building: FastAPI+APScheduler (simpler, no Redis,
-        suitable for <50 users) vs Celery+Redis (distributed workers, right for horizontal scale).
-        Both support PIPELINE_USER_ID → scheduler discovery migration. Decide first. ★ A1
-        Manual run trigger: POST /api/pipeline/run (Next.js) → Python HTTP endpoint [1 day]
-        "Run Pipeline" button in dashboard sidebar or Run History page   [0.5 day]
-        user_profiles table + chosen scheduler      [2–3 days]
-        Global LLM concurrency cap in scheduler     [1 day]
-        Phrase lists decision: shared or per-user   [0.5 day to decide + implement if per-user]
-        Notification layer — Resend email           [2 days]
-        In-app notification badge (Realtime)        [1 day]
+Week 4  Architecture decision: FastAPI manual trigger chosen — no APScheduler/Celery needed at current scale ✅ Done ★ A1
+        Manual run trigger: POST /pipeline/run (FastAPI) + POST /api/pipeline/run (Next.js proxy) ✅ Done [src/api/server.py + deployment/jha-api.service; Bearer token auth; UUID validation]
+        "Run Pipeline" button in dashboard + auto-refresh Run History page ✅ Done [wired to FastAPI; 409/429 errors surfaced to UI with correct messages]
+        Per-user cooldown (120 min) + daily run cap (3/day)              ✅ Done [platform_config: per_user_cooldown_minutes + daily_cap_per_user; _check_cooldown/_check_daily_cap pure functions; 16 unit tests; daily cap resets at midnight Eastern]
+        Max evaluations ceiling + max concurrent evaluations ceiling     ✅ Done [platform_config: max_evaluations_ceiling=50, max_concurrent_evaluations_ceiling=5; enforced in orchestrator + settings UI + /api/config/[key] route; 11 unit tests]
+        Global concurrent runs cap (DB-controlled, operator-adjustable)  ✅ Done [platform_config: global_concurrent_runs_cap=5; _check_global_cap in server.py; checked before per-user guards; fail-open on DB error; 11 unit tests]
+        Timezone standardization — all dashboard dates in America/New_York ✅ Done [transforms.ts formatDate(); CleanupPage; SettingsPage last-saved; server.py daily cap midnight boundary]
+        429 error detail pass-through to dashboard UI                    ✅ Done [route.ts reads body.detail from FastAPI instead of hardcoded string]
+        Deployment plan + CloudFormation IaC design                      ✅ Done [docs/deployment-plan.md — Amplify Hosting + EC2 t3.medium; two CloudFormation templates; full prerequisite checklist]
+        user_profiles table + scheduled dispatcher  ⏸ BACKLOG — manual dashboard trigger is sufficient for current scale (<10 users); revisit when automated scheduled runs are needed
+        Phrase lists decision: shared or per-user   ⏸ BACKLOG — accepted shared phrase_lists.yaml for MVP; all current users share identical eligibility requirements
+        Notification layer — Resend email           ⏸ BACKLOG
+        In-app notification badge (Realtime)        ⏸ BACKLOG
 
-Week 5  /org-admin route + org_id schema            [2–3 days]
-        Agency funnel chart                         [2 days]
+Week 5  /org-admin route + org_id schema            ⏸ BACKLOG [2–3 days]
+        Agency funnel chart                         ⏸ BACKLOG [2 days]
+
+Deployment  IaC (CloudFormation): infra/ec2.yaml + infra/amplify.yaml  ⏸ TODO — dedicated deployment session; see docs/deployment-plan.md
+            Codebase prerequisite: conditional output: "standalone" in next.config.ts (condition on AMPLIFY_APP_ID)  ⏸ TODO
+            Supabase prerequisite: run add_platform_evaluation_ceilings.sql + add_global_concurrent_cap.sql  ⏸ TODO
+            Merge dev_phase2.2 → main before first Amplify deploy  ⏸ TODO
 ```
