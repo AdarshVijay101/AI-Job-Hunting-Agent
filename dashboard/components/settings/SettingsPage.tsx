@@ -46,7 +46,7 @@ function SectionCard({ title, children, onSave, saving, saved, error, lastSaved,
           <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">{title}</h2>
           {isNew
             ? <span className="rounded-full bg-amber-100 dark:bg-amber-900/40 px-2 py-0.5 text-xs text-amber-700 dark:text-amber-400">Not saved yet</span>
-            : <span className="text-xs text-zinc-400 dark:text-zinc-600">Last saved {new Date(lastSaved).toLocaleDateString('en-US')}</span>
+            : <span className="text-xs text-zinc-400 dark:text-zinc-600">Last saved {new Date(lastSaved).toLocaleDateString('en-US', { timeZone: 'America/New_York' })}</span>
           }
         </div>
         <div className="flex items-center gap-2" onClick={e => e.stopPropagation()}>

@@ -16,6 +16,7 @@ import re
 import subprocess
 import sys
 from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
 from pathlib import Path
 from typing import Annotated
 
@@ -83,7 +84,7 @@ def _check_daily_cap(runs_today: int, cap: int | None) -> str | None:
     if cap is None:
         return None
     if runs_today >= int(cap):
-        return f"Daily run limit of {int(cap)} reached — resets at midnight UTC"
+        return f"Daily run limit of {int(cap)} reached — resets at midnight Eastern time"
     return None
 
 
@@ -122,7 +123,8 @@ async def trigger_run(req: RunRequest) -> dict:
 
         if cooldown_minutes is not None or daily_cap is not None:
             db = get_supabase_client()
-            today_midnight = datetime.now(timezone.utc).replace(
+            eastern = ZoneInfo("America/New_York")
+            today_midnight = datetime.now(eastern).replace(
                 hour=0, minute=0, second=0, microsecond=0
             )
 

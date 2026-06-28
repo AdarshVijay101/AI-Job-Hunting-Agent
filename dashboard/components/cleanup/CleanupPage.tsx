@@ -114,7 +114,7 @@ export function CleanupPage() {
       })
       const data = await res.json()
       if (!res.ok) throw new Error(data.error ?? 'Deletion failed')
-      setResults(prev => ({ ...prev, [rule]: { deleted: data.deleted, at: new Date().toLocaleTimeString() } }))
+      setResults(prev => ({ ...prev, [rule]: { deleted: data.deleted, at: new Date().toLocaleTimeString('en-US', { timeZone: 'America/New_York' }) } }))
       // Refresh counts after deletion
       await fetchPreview({ ...days })
     } catch (e) {

@@ -81,4 +81,4 @@ class TestCheckDailyCap:
     def test_message_includes_reset_info(self):
         result = _check_daily_cap(5, 5)
         assert result is not None
-        assert "midnight" in result.lower()
+        assert "eastern" in result.lower()
