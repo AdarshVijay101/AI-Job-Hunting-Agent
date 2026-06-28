@@ -88,6 +88,15 @@ def _check_daily_cap(runs_today: int, cap: int | None) -> str | None:
     return None
 
 
+def _check_global_cap(active_count: int, cap: int | None) -> str | None:
+    """Return an error message if the server-wide concurrent run cap is reached, else None."""
+    if cap is None:
+        return None
+    if active_count >= int(cap):
+        return f"Server is at capacity ({int(cap)} concurrent runs) — try again in a few minutes"
+    return None
+
+
 @app.get("/health")
 async def health() -> dict:
     return {"status": "ok"}
@@ -114,6 +123,19 @@ async def trigger_run(req: RunRequest) -> dict:
             status.HTTP_409_CONFLICT,
             "A pipeline run is already in progress for this user",
         )
+
+    # Global concurrent runs cap — checked before per-user limits so the server-wide
+    # memory ceiling is enforced first. Read fresh from DB so operator changes apply
+    # immediately without a restart.
+    try:
+        global_cap = get_platform_config("global_concurrent_runs_cap")
+        err = _check_global_cap(len(_active), global_cap)
+        if err:
+            raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, err)
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.warning("global cap check failed (%s) — allowing run", exc)
 
     # Per-user cooldown and daily cap — read fresh from DB each trigger so operator
     # changes take effect immediately without a service restart.

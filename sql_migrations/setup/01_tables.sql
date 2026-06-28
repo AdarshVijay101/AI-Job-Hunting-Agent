@@ -164,5 +164,6 @@ INSERT INTO public.platform_config (key, value) VALUES
     ('per_user_cooldown_minutes',              '120'::jsonb),
     ('daily_cap_per_user',                     '3'::jsonb),
     ('max_evaluations_ceiling',               '50'::jsonb),
-    ('max_concurrent_evaluations_ceiling',     '5'::jsonb)
+    ('max_concurrent_evaluations_ceiling',     '5'::jsonb),
+    ('global_concurrent_runs_cap',             '5'::jsonb)
 ON CONFLICT (key) DO NOTHING;

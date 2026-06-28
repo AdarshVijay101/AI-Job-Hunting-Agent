@@ -4,7 +4,7 @@ No DB, no Apify, no network — only datetime arithmetic.
 """
 from datetime import datetime, timezone, timedelta
 
-from src.api.server import _check_cooldown, _check_daily_cap
+from src.api.server import _check_cooldown, _check_daily_cap, _check_global_cap
 
 
 # ─── _check_cooldown ──────────────────────────────────────────────────────────
@@ -82,3 +82,44 @@ class TestCheckDailyCap:
         result = _check_daily_cap(5, 5)
         assert result is not None
         assert "eastern" in result.lower()
+
+
+# ─── _check_global_cap ────────────────────────────────────────────────────────
+
+class TestCheckGlobalCap:
+    def test_no_cap_configured(self):
+        assert _check_global_cap(10, None) is None
+
+    def test_zero_active_allows(self):
+        assert _check_global_cap(0, 5) is None
+
+    def test_under_cap_allows(self):
+        assert _check_global_cap(4, 5) is None
+
+    def test_at_cap_blocks(self):
+        assert _check_global_cap(5, 5) is not None
+
+    def test_over_cap_blocks(self):
+        assert _check_global_cap(6, 5) is not None
+
+    def test_cap_of_one_at_zero_allows(self):
+        assert _check_global_cap(0, 1) is None
+
+    def test_cap_of_one_at_one_blocks(self):
+        assert _check_global_cap(1, 1) is not None
+
+    def test_string_cap_coerced(self):
+        assert _check_global_cap(5, "5") is not None
+
+    def test_string_cap_under_allows(self):
+        assert _check_global_cap(4, "5") is None
+
+    def test_message_includes_cap_value(self):
+        result = _check_global_cap(5, 5)
+        assert result is not None
+        assert "5" in result
+
+    def test_message_suggests_retry(self):
+        result = _check_global_cap(5, 5)
+        assert result is not None
+        assert "try again" in result.lower()
